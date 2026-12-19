@@ -1,0 +1,49 @@
+[project]
+name = "ordersense-backend"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.168,<0.169",
+  "uvicorn[standard]>=0.58,<0.59",
+  "pydantic>=2.14,<3",
+  "pydantic-settings>=2.16,<3",
+  "email-validator>=2.4,<3",
+  "python-multipart>=0.0.37,<0.1",
+  "sqlalchemy[asyncio]>=2.1,<2.2",
+  "asyncpg>=0.32,<0.33",
+  "alembic>=1.20,<2",
+  "pgvector>=0.5,<0.6",
+  "bcrypt>=5.1,<6",
+  "pyjwt>=2.15,<3",
+  "loguru>=0.8,<0.9",
+  "boto3>=1.45,<2",
+  "google-genai>=3.12,<4",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=9.2,<10",
+  "pytest-asyncio>=1.5,<2",
+  "httpx>=0.29,<0.30",
+  "ruff>=0.17,<0.18",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
+ignore = ["S101", "B008", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+"app/cli.py" = ["S105"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+markers = ["integration: needs the test database"]

@@ -1,0 +1,46 @@
+.page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.brandPanel {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 44px 56px;
+  color: #fff;
+  background:
+    radial-gradient(1200px 600px at -10% -20%, rgba(165, 207, 79, 0.18), transparent 60%),
+    radial-gradient(800px 500px at 120% 120%, rgba(47, 127, 181, 0.25), transparent 60%),
+    linear-gradient(160deg, #003349 0%, #00202f 100%);
+
+  @media (max-width: 900px) {
+    display: none;
+  }
+}
+
+.illustration {
+  width: min(440px, 80%);
+  aspect-ratio: 420 / 380;
+  margin: 24px auto;
+}
+
+.formPanel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+}
+
+.formInner {
+  width: 100%;
+  max-width: 400px;
+}

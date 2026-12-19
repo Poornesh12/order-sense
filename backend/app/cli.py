@@ -1,0 +1,104 @@
+"""OrderSense command line: python -m app.cli <command>."""
+
+import argparse
+import asyncio
+import getpass
+import json
+import sys
+from pathlib import Path
+
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.core.database import close_db, transaction, writer
+from app.core.logging import setup_logging
+from app.core.security import hash_password
+from app.crud import users as users_crud
+from app.models import Route, User
+
+SEED_DIR = Path(__file__).resolve().parent.parent / "seed"
+
+
+def _load(name: str) -> list[dict]:
+    return json.loads((SEED_DIR / name).read_text())
+
+
+async def seed_routes(db) -> dict[str, Route]:
+    existing = {r.code: r for r in await db.scalars(select(Route))}
+    for row in _load("routes.json"):
+        route = existing.get(row["code"])
+        if route is None:
+            route = Route(code=row["code"], name=row["name"], is_active=True)
+            db.add(route)
+            existing[row["code"]] = route
+        else:
+            route.name = row["name"]
+    await db.flush()
+    return existing
+
+
+async def seed_users(db, routes: dict[str, Route]) -> None:
+    for row in _load("users.json"):
+        role = await users_crud.get_role(db, row["role"])
+        assert role is not None, row["role"]
+        user = await users_crud.get_by_email(db, row["email"])
+        if user is None:
+            # Password is only set on first creation, so re-running seed never resets a changed password.
+            user = User(email=row["email"], password_hash=hash_password(row["password"]), is_active=True)
+            db.add(user)
+        user.full_name = row["full_name"]
+        user.role = role
+        user.routes = [routes[c] for c in row["routes"]]
+    await db.flush()
+
+
+async def seed() -> None:
+    if get_settings().app_env == "prod":
+        sys.exit("Refusing to seed: APP_ENV is prod")
+    async with writer().session() as db, transaction(db):
+        routes = await seed_routes(db)
+        await seed_users(db, routes)
+    print("seed: ok")
+
+
+async def create_admin(email: str, name: str) -> None:
+    password = getpass.getpass("Password (min 10 chars): ")
+    if len(password) < 10 or password != getpass.getpass("Repeat password: "):
+        sys.exit("Passwords must match and be at least 10 characters")
+    async with writer().session() as db, transaction(db):
+        if await users_crud.get_by_email(db, email):
+            sys.exit(f"User {email} already exists")
+        role = await users_crud.get_role(db, "admin")
+        db.add(
+            User(
+                email=email, full_name=name, password_hash=hash_password(password), role=role, is_active=True
+            )
+        )
+    print(f"created admin {email}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m app.cli")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("seed", help="load demo data (idempotent)")
+    admin = sub.add_parser("create-admin", help="create an admin user")
+    admin.add_argument("--email", required=True)
+    admin.add_argument("--name", required=True)
+    args = parser.parse_args(argv)
+
+    setup_logging(get_settings().log_level)
+
+    async def run() -> None:
+        try:
+            if args.command == "seed":
+                await seed()
+            elif args.command == "create-admin":
+                await create_admin(args.email, args.name)
+        finally:
+            await close_db()
+
+    asyncio.run(run())
+
+
+if __name__ == "__main__":
+    main()

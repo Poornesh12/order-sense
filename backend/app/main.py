@@ -1,0 +1,45 @@
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import get_settings
+from app.core.database import close_db, init_db
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import setup_logging
+from app.core.middleware import RequestContextMiddleware
+from app.routers import admin_users, auth, health, routes
+
+API_PREFIX = "/api/v1"
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    setup_logging(settings.log_level, json=settings.app_env != "test")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        init_db("ordersense-api")
+        yield
+        await close_db()
+
+    app = FastAPI(title="OrderSense API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Request-ID"],
+    )
+    app.add_middleware(RequestContextMiddleware)
+    register_exception_handlers(app)
+
+    api = APIRouter(prefix=API_PREFIX)
+    for module in (health, auth, routes, admin_users):
+        api.include_router(module.router)
+    app.include_router(api)
+    return app
+
+
+app = create_app()

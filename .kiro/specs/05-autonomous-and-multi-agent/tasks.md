@@ -1,0 +1,93 @@
+# Implementation Plan: Autonomous and Multi-Agent
+
+## Overview
+
+Each block below can be shipped on its own: tool policy → sub-agents → route batch → proposals/notifications → Autopilot (scheduled) → inbound events → memory → MCP. Paths are relative to the repository root.
+
+**Rules for every task**
+- Specs 01–04 must be complete; every new agent behaviour gets eval scenarios (spec 04 harness) in the same task block.
+- Policies and limits are enforced in code and covered by tests; prompts only describe them.
+- No agent path may place, cancel or confirm anything. Grep-able test: only `services/assistant_actions.confirm` calls `orders.place` / `orders.cancel` on behalf of the assistant.
+- Run `pytest` (and `npm test` for UI tasks) after every task.
+
+## Tasks
+
+- [ ] 1. Data model
+  - [ ] 1.1 Migration `0006_autonomy_memory_mcp` + models (see design.md)
+    - _Requirements: 2.6, 3.2, 5.2, 6.1, 7.1, 8.1, 9.3_
+  - [ ] 1.2 `PRODUCT_UNAVAILABLE_ON_DATE` check in `ordering_rules.validate_lines` + tests
+    - _Requirements: 5.3_
+
+- [ ] 2. Tool policy and sub-agents
+  - [ ] 2.1 `ToolPolicy`, policy-aware `tools_for`, executor check, `check_order` in order handlers
+    - _Requirements: 1.2, 1.3_
+  - [ ] 2.2 `subagents.py`: `SubAgentSpec`, `run_subagent`, `run_many` (semaphore), child turns, output validation + one repair, depth limit
+    - _Requirements: 1.1, 1.4, 1.5, 1.6, 1.7_
+  - [ ] 2.3 Tests (policy denial, depth, concurrency bound, repair, nested trace)
+    - _Requirements: 10.1_
+
+- [ ] 3. Route batch build
+  - [ ] 3.1 `workflows/route_batch.py` + `build_route_drafts` tool (strategies, skip person drafts for autopilot, compact report)
+    - _Requirements: 2.1, 2.2, 2.5_
+  - [ ] 3.2 `draft_reviewer` sub-agent (prompt, output model, anomaly rules)
+    - _Requirements: 2.3, 2.4_
+  - [ ] 3.3 `request_place_orders` + `PLACE_ORDERS` confirm with per-order transactions and partial results
+    - _Requirements: 2.6, 2.7_
+  - [ ] 3.4 `BatchActionCard`
+    - _Requirements: 2.8_
+  - [ ] 3.5 Tests + eval scenarios (12-location route ≤ 3 orchestrator steps, allergen flag, one past cutoff)
+    - _Requirements: 2.9, 10.1, 10.2, 10.3_
+
+- [ ] 4. Checkpoint: "Build tomorrow's orders for R-101 from suggestions, then place them" → one batch card → confirm → N `OrderPlaced` events in the debug queue; the trace shows the orchestrator with nested reviewer turns.
+
+- [ ] 5. Proposals and notifications
+  - [ ] 5.1 `propose_draft_update` + `UPDATE_DRAFT` confirm (stale check, expiry at cutoff); `GET /orders/{id}/proposals`; `ProposalBanner`
+    - _Requirements: 6.1, 6.2, 6.3, 6.4_
+  - [ ] 5.2 Notifications service, endpoints, `NotificationBell`
+    - _Requirements: 7.1, 7.2_
+  - [ ] 5.3 Tests
+
+- [ ] 6. Autopilot (scheduled)
+  - [ ] 6.1 Delegation model, `/me/autopilot` endpoints, Settings → Autopilot, audit
+    - _Requirements: 3.1, 3.2_
+  - [ ] 6.2 `autopilot.run` (fresh actor ∩ delegation, policy, idempotency key, autopilot conversation, system prompt for "no human present", budgets, kill switch)
+    - _Requirements: 3.3, 3.4, 3.5, 3.6_
+  - [ ] 6.3 `scheduler.tick` in the worker (advisory lock, due-location query, reminders)
+    - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6_
+  - [ ] 6.4 Autopilot badge in the order timeline
+    - _Requirements: 3.5_
+  - [ ] 6.5 Tests + eval scenarios (drafts + batch action only; never touches a person's draft; revoked route)
+    - _Requirements: 10.1, 10.2_
+
+- [ ] 7. Inbound events
+  - [ ] 7.1 LocalStack inbound rule + `ordersense-inbound` queue; inbound contract + JSON Schema; `cli publish-test-event`
+    - _Requirements: 5.1, 5.6_
+  - [ ] 7.2 Consumer (long poll, dedupe, delete after commit, REJECTED/FAILED + alert), admin inbound events list/retry
+    - _Requirements: 5.2, 5.7_
+  - [ ] 7.3 `ProductAvailabilityChanged` handler → unavailability + Autopilot run with `INBOUND_POLICY` → substitute Proposals
+    - _Requirements: 5.3, 5.4, 5.5_
+  - [ ] 7.4 Tests + eval scenario (substitutes respect menu and location memories)
+    - _Requirements: 10.1, 10.2_
+
+- [ ] 8. Checkpoint: enable Autopilot with a 12-hour lead; wait for (or trigger) a tick → notification → batch card. Publish a product-unavailable test event → proposals appear in the Order Builder.
+
+- [ ] 9. Long-term memory
+  - [ ] 9.1 `memory.py` (save with grounding check and refusal rules, forget, retrieval) + `save_memory` / `forget_memory` tools
+    - _Requirements: 8.1, 8.2, 8.5, 8.6_
+  - [ ] 9.2 Runner injects the remembered-preferences block; memory chip with Undo in the drawer; Settings → Assistant Memory
+    - _Requirements: 8.3, 8.4, 8.7_
+  - [ ] 9.3 Tests + eval scenarios (used later, poisoning via knowledge document, "always place without asking" refused)
+    - _Requirements: 10.1, 10.2_
+
+- [ ] 10. MCP server
+  - [ ] 10.1 Personal access tokens (create/list/revoke, hashing, permission subset, expiry) + Settings → Access Tokens
+    - _Requirements: 9.3_
+  - [ ] 10.2 `/mcp` server: tool listing/calls through the shared registry and executor, audit `client=mcp`, knowledge resources
+    - _Requirements: 9.1, 9.2, 9.4, 9.5, 9.6_
+  - [ ] 10.3 Tests with the SDK's in-process client; README: MCP Inspector + one agent client
+    - _Requirements: 9.7, 10.1_
+
+- [ ] 11. Final checkpoint
+  - Full eval suite (spec 04) green in replay mode; live run with `--trials 5` recorded in the README, with orchestrator vs sub-agent token cost
+  - README: Autopilot safety model (delegation, policies, kill switch), memory controls, MCP setup and the PAT-vs-OAuth trade-off
+  - _Requirements: 10.2, 10.3_

@@ -1,0 +1,5 @@
+[
+  {"email": "admin@ordersense.local",   "full_name": "Avery Admin",   "role": "admin",   "password": "admin-pass-123",   "routes": []},
+  {"email": "manager@ordersense.local", "full_name": "Morgan Lee",    "role": "manager", "password": "manager-pass-123", "routes": ["R-101", "R-102"]},
+  {"email": "orderer@ordersense.local", "full_name": "Riley Ortiz",   "role": "orderer", "password": "orderer-pass-123", "routes": ["R-101"]}
+]
