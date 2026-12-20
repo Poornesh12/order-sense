@@ -1,14 +1,10 @@
 import AltRouteRounded from '@mui/icons-material/AltRouteRounded';
-import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
-import EventAvailableOutlined from '@mui/icons-material/EventAvailableOutlined';
-import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
-import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { Box, Card, CardContent, Chip, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import type { ReactNode } from 'react';
 
 import { useCurrentUser } from '../../hooks/store';
 import { brand } from '../../styles/theme';
+import { AlertsCard, MissingOrdersCard, MyDraftsCard, RecentOrdersCard } from './cards';
 
 const PERMISSION_LABELS: Record<string, string> = {
   'catalog:view': 'Browse routes & menus',
@@ -26,33 +22,6 @@ const PERMISSION_LABELS: Record<string, string> = {
 function greeting(date: Date) {
   const h = date.getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-}
-
-function ComingCard({ icon, title, body }: { icon: ReactNode; title: string; body: string }) {
-  return (
-    <Card sx={{ height: '100%' }}>
-      <CardContent sx={{ p: 3 }}>
-        <Box
-          sx={(t) => ({
-            width: 42,
-            height: 42,
-            borderRadius: 2.5,
-            display: 'grid',
-            placeItems: 'center',
-            color: 'primary.dark',
-            bgcolor: alpha(brand.lime, 0.16),
-            mb: 2,
-            ...t.applyStyles('dark', { color: 'primary.main' }),
-          })}
-        >
-          {icon}
-        </Box>
-        <Typography variant="h6">{title}</Typography>
-        <Typography sx={{ color: 'text.secondary', mt: 0.75, fontSize: 14.5 }}>{body}</Typography>
-        <Chip size="small" label="Coming next" sx={{ mt: 2 }} variant="outlined" />
-      </CardContent>
-    </Card>
-  );
 }
 
 export default function Dashboard() {
@@ -86,8 +55,8 @@ export default function Dashboard() {
           </Typography>
           <Typography sx={{ color: 'rgba(255,255,255,0.72)', mt: 1, maxWidth: 560 }}>
             {routes
-              ? `You're ordering for ${routes.length} route${routes.length === 1 ? '' : 's'}. Missing orders and drafts will show up here.`
-              : 'You have access to every route. Missing orders and drafts will show up here.'}
+              ? `You're ordering for ${routes.length} route${routes.length === 1 ? '' : 's'}.`
+              : 'You have access to every route.'}
           </Typography>
           <Stack direction="row" spacing={1} sx={{ mt: 2.5, flexWrap: 'wrap', gap: 1 }}>
             <Chip
@@ -107,6 +76,7 @@ export default function Dashboard() {
         </CardContent>
       </Card>
 
+      <AlertsCard />
       <Box
         sx={{
           display: 'grid',
@@ -115,28 +85,13 @@ export default function Dashboard() {
           alignItems: 'start',
         }}
       >
-        <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-          <ComingCard
-            icon={<EventAvailableOutlined />}
-            title="Missing orders"
-            body="Locations that still need an order for upcoming delivery dates, sorted by cutoff."
-          />
-          <ComingCard
-            icon={<ReceiptLongOutlined />}
-            title="Drafts & recent orders"
-            body="Pick up where you left off and track what was placed and published."
-          />
-          <ComingCard
-            icon={<AutoAwesomeOutlined />}
-            title="Ordering assistant"
-            body="Ask in plain language: build drafts, check cutoffs, answer policy questions."
-          />
-          <ComingCard
-            icon={<ShieldOutlined />}
-            title="Publishing alerts"
-            body="Get told when an order couldn’t be sent to production and logistics."
-          />
-        </Box>
+        <Stack spacing={3}>
+          <MissingOrdersCard />
+          <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
+            <MyDraftsCard />
+            <RecentOrdersCard />
+          </Box>
+        </Stack>
 
         <Stack spacing={3}>
           <Card>

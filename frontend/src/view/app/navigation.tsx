@@ -1,5 +1,8 @@
 import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
+import AddCircleOutlineRounded from '@mui/icons-material/AddCircleOutlineRounded';
+import HubOutlined from '@mui/icons-material/HubOutlined';
 import PeopleAltOutlined from '@mui/icons-material/PeopleAltOutlined';
+import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import type { ReactNode } from 'react';
 
 export interface NavItem {
@@ -13,10 +16,31 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: <DashboardOutlined />, section: 'Workspace' },
   {
+    label: 'New order',
+    path: '/orders/new',
+    icon: <AddCircleOutlineRounded />,
+    permission: 'order:edit',
+    section: 'Workspace',
+  },
+  {
+    label: 'Orders',
+    path: '/orders',
+    icon: <ReceiptLongOutlined />,
+    permission: 'order:view',
+    section: 'Workspace',
+  },
+  {
     label: 'Users',
     path: '/admin/users',
     icon: <PeopleAltOutlined />,
     permission: 'admin:users',
+    section: 'Admin',
+  },
+  {
+    label: 'Events',
+    path: '/admin/events',
+    icon: <HubOutlined />,
+    permission: 'admin:events',
     section: 'Admin',
   },
 ];

@@ -45,16 +45,20 @@ def create_access_token(user_id: int, role: str) -> tuple[str, int]:
 
 def decode_access_token(token: str) -> dict:
     try:
+        # Time claims are checked below against the app clock (core.time.now), so the whole domain uses
+        # one notion of "now" and tests can freeze it.
         payload = jwt.decode(
             token,
             get_settings().jwt_secret,
             algorithms=[_ALGORITHM],
-            options={"require": ["sub", "exp", "type"]},
+            options={"require": ["sub", "exp", "type"], "verify_exp": False, "verify_iat": False},
         )
     except jwt.PyJWTError:
         raise UnauthenticatedError("Invalid or expired token") from None
     if payload.get("type") != "access":
         raise UnauthenticatedError("Invalid token type")
+    if not isinstance(payload["exp"], int | float) or payload["exp"] <= now().timestamp():
+        raise UnauthenticatedError("Invalid or expired token")
     return payload
 
 

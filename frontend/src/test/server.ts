@@ -54,7 +54,14 @@ export const admin: Me = {
   routes: [],
 };
 
+const emptyPage = { items: [], total: 0, page: 1, page_size: 20 };
+
 export const server = setupServer(
   http.post(`${API}/auth/refresh`, () => fail(401, 'UNAUTHENTICATED')),
   http.post(`${API}/auth/logout`, () => ok({ signed_out: true })),
+  // Dashboard data (tests override these when they care)
+  http.get(`${API}/insights/missing-orders`, () => ok({ delivery_date: '2027-03-10', items: [] })),
+  http.get(`${API}/orders`, () => ok(emptyPage)),
+  http.get(`${API}/alerts`, () => ok(emptyPage)),
+  http.get(`${API}/routes`, () => ok(emptyPage)),
 );

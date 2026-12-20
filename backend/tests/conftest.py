@@ -7,3 +7,8 @@ if os.environ.get("TEST_DATABASE_URL"):
 os.environ.pop("DATABASE_READ_URL", None)
 os.environ.setdefault("JWT_SECRET", "test-secret-0123456789abcdef0123456789")
 os.environ["GEMINI_API_KEY"] = ""
+
+# bcrypt cost 12 is right for production and far too slow for hundreds of test users.
+import app.core.security as _security
+
+_security.BCRYPT_ROUNDS = 4

@@ -2,9 +2,15 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 
 import ProtectedRoute from '../../components/ProtectedRoute';
 import ChangePassword from '../Account/ChangePassword';
+import EventsPage from '../Admin/Events/EventsPage';
 import UsersPage from '../Admin/Users/UsersPage';
 import Dashboard from '../Dashboard/Dashboard';
 import Login from '../LoginComponent/Login';
+import NewOrder from '../OrderBuilder/NewOrder';
+import OrderEditorPage from '../OrderBuilder/OrderEditor';
+import Review from '../OrderBuilder/Review';
+import OrderDetail from '../Orders/OrderDetail';
+import OrdersPage from '../Orders/OrdersPage';
 import PageNotFound from '../PageNotFound/PageNotFound';
 import AppLayout from './AppLayout';
 
@@ -24,6 +30,54 @@ export function buildRoutes() {
           element: (
             <ProtectedRoute permission="admin:users">
               <UsersPage />
+            </ProtectedRoute>
+          ),
+        },
+        {
+          path: 'orders',
+          element: (
+            <ProtectedRoute permission="order:view">
+              <OrdersPage />
+            </ProtectedRoute>
+          ),
+        },
+        {
+          path: 'orders/new',
+          element: (
+            <ProtectedRoute permission="order:edit">
+              <NewOrder />
+            </ProtectedRoute>
+          ),
+        },
+        {
+          path: 'orders/:id',
+          element: (
+            <ProtectedRoute permission="order:view">
+              <OrderDetail />
+            </ProtectedRoute>
+          ),
+        },
+        {
+          path: 'orders/:id/edit',
+          element: (
+            <ProtectedRoute permission="order:edit">
+              <OrderEditorPage />
+            </ProtectedRoute>
+          ),
+        },
+        {
+          path: 'orders/:id/review',
+          element: (
+            <ProtectedRoute permission="order:place">
+              <Review />
+            </ProtectedRoute>
+          ),
+        },
+        {
+          path: 'admin/events',
+          element: (
+            <ProtectedRoute permission="admin:events">
+              <EventsPage />
             </ProtectedRoute>
           ),
         },

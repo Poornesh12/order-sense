@@ -12,15 +12,28 @@ from app.models.auth import (
     user_route_access,
 )
 from app.models.base import Base
+from app.models.catalog import Account, DeliveryLocation, Menu, MenuItem, Product, ServiceException
+from app.models.orders import ORDER_NUMBER_SEQ, Alert, Order, OrderLine, OutboxEvent
 
 __all__ = [
+    "ORDER_NUMBER_SEQ",
+    "Account",
+    "Alert",
     "AuditEvent",
     "Base",
+    "DeliveryLocation",
     "LoginAttempt",
+    "Menu",
+    "MenuItem",
+    "Order",
+    "OrderLine",
+    "OutboxEvent",
     "Permission",
+    "Product",
     "RefreshToken",
     "Role",
     "Route",
+    "ServiceException",
     "User",
     "role_permissions",
     "user_route_access",

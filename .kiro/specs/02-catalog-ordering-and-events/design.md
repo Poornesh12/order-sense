@@ -147,7 +147,7 @@ PutEvents entry:
 ```
 
 - `events/outbox.py::enqueue(session, event_type, order_snapshot, cancellation=None)` builds the detail, checks the 256 KB limit and inserts the row.
-- JSON Schemas: a test generates `docs/events/order-placed.v1.json` and `order-cancelled.v1.json` from `OrderEventDetail.model_json_schema()` and fails if the committed files are out of date.
+- JSON Schemas (in `backend/docs/events/`, so the backend container and its tests can read them): a test generates `docs/events/order-placed.v1.json` and `order-cancelled.v1.json` from `OrderEventDetail.model_json_schema()` and fails if the committed files are out of date.
 
 ## Publisher (`app/events/worker.py`, `app/events/publisher.py`)
 
@@ -240,7 +240,7 @@ Lines accept `product_id` or `sku` (the assistant works with SKUs).
 |---|---|---|
 | `/` | Dashboard | `MissingOrdersCard` (date picker), `MyDraftsCard`, `RecentOrdersCard`, `AlertsCard` |
 | `/orders/new` | Order Builder: step 1 | Route → location → delivery date (calendar showing valid dates and cutoffs; existing order links) |
-| `/orders/:id/edit` | Order Builder: step 2 | `MenuGrid` (MUI DataGrid: product, category, price, suggested, qty input, line total), search, category chips, totals bar, Apply suggestions, Copy from previous (dialog listing recent orders), Save, Review |
+| `/orders/:id/edit` | Order Builder: step 2 | `MenuGrid` (a plain MUI table rather than DataGrid, which is a separate package the grid did not need: product, category, price, suggested, qty input, line total), search, category chips, totals bar, Apply suggestions, Copy from previous (dialog listing recent orders), Save, Review |
 | `/orders/:id/review` | Review | Summary, validation messages, Place (confirm dialog) |
 | `/orders/:id` | Order Detail | Status + publish-status chip, lines, timeline, Cancel (reason dialog) |
 | `/orders` | Orders | Filters + paginated table |

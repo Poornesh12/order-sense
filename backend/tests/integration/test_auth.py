@@ -61,8 +61,14 @@ async def test_refresh_rotates_and_reuse_revokes_family(client, make_user, db):
     second = client.cookies.get("os_refresh")
     assert second and second != first
 
-    client.cookies.set("os_refresh", first, path="/api/v1/auth")  # replay the old token
-    res = await client.post(f"{API}/refresh")
+    client.cookies.set(
+        "os_refresh", first, path="/api/v1/auth"
+    )  # replay the old token, after the grace window
+    clock.freeze(clock.now() + timedelta(seconds=11))
+    try:
+        res = await client.post(f"{API}/refresh")
+    finally:
+        clock.freeze(None)
     assert res.status_code == 401
     active = await db.scalar(
         select(func.count()).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
@@ -139,3 +145,14 @@ async def test_request_id_is_echoed(client):
     res = await client.get("/api/v1/health/live", headers={"X-Request-ID": "abc-123"})
     assert res.headers["x-request-id"] == "abc-123"
     assert (await client.get("/api/v1/health/live")).headers["x-request-id"]
+
+
+async def test_concurrent_refresh_within_grace_is_not_theft(client, make_user):
+    user = await make_user()
+    await login(client, user.email)
+    cookie = client.cookies.get("os_refresh")
+    first = await client.post(f"{API}/refresh")
+    client.cookies.set("os_refresh", cookie, path="/api/v1/auth")  # second tab, same old cookie
+    second = await client.post(f"{API}/refresh")
+    assert first.status_code == 200 and second.status_code == 200
+    assert (await client.post(f"{API}/refresh")).status_code == 200  # the session is still alive

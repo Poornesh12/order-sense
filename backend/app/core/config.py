@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     business_timezone: str = "America/New_York"
     seed_on_start: bool = False
 
+    order_horizon_days: int = 14
+    outbox_poll_seconds: float = 2.0
+    outbox_max_attempts: int = 8
+
     aws_endpoint_url: str = ""
     aws_region: str = "us-east-1"
     event_bus_name: str = "ordersense-events"

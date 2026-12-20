@@ -1,0 +1,7 @@
+[
+  {"code": "STD", "name": "Standard Market", "price_factor": "1.00", "exclude_skus": [], "unavailable_skus": ["BW-POKE-SAL"]},
+  {"code": "CORP", "name": "Corporate Café", "price_factor": "1.10", "exclude_skus": ["SN-CHIPS-SS"], "unavailable_skus": []},
+  {"code": "FIT", "name": "Fitness Fuel", "price_factor": "1.05",
+   "exclude_skus": ["SW-TKY-CLUB", "SW-HAM-SWS", "SW-ITAL-HERO", "SW-EGG-SAL", "WR-BUF-CHK", "BK-CROIS", "BK-MUF-BLU", "BK-BAN-BRD", "SN-COOK-CHC", "SN-CHIPS-SS", "SN-CHS-CRK"],
+   "unavailable_skus": []}
+]

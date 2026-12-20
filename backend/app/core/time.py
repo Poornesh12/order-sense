@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from app.core.config import get_settings
@@ -18,3 +18,8 @@ def freeze(at: datetime | None) -> None:
 
 def business_tz() -> ZoneInfo:
     return ZoneInfo(get_settings().business_timezone)
+
+
+def today() -> date:
+    """Today's business date (in BUSINESS_TIMEZONE)."""
+    return now().astimezone(business_tz()).date()

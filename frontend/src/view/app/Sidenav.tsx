@@ -52,7 +52,11 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
               .filter((i) => i.section === section)
               .map((item) => {
                 const active =
-                  item.path === '/' ? pathname === '/' : pathname.startsWith(item.path);
+                  item.path === '/'
+                    ? pathname === '/'
+                    : item.path === '/orders'
+                      ? pathname.startsWith('/orders') && pathname !== '/orders/new'
+                      : pathname.startsWith(item.path);
                 return (
                   <ListItemButton
                     key={item.path}

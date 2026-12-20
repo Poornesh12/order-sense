@@ -22,6 +22,9 @@ from app.models import LoginAttempt, RefreshToken, User
 
 LOCKOUT_WINDOW = timedelta(minutes=15)
 LOCKOUT_FAILURES = 5
+# Two tabs (or a double-fired request) can refresh with the same cookie at the same moment. A replay
+# within this window of the token's rotation is treated as that race, not as theft.
+REUSE_GRACE = timedelta(seconds=10)
 
 
 @dataclass
@@ -86,7 +89,12 @@ async def refresh(db: AsyncSession, raw_token: str | None, user_agent: str | Non
         )
         if token is None or token.expires_at <= now():
             raise UnauthenticatedError("Refresh token invalid or expired")
-        if token.revoked_at is not None:
+        in_grace = (
+            token.revoked_at is not None
+            and token.replaced_by_id is not None
+            and now() - token.revoked_at <= REUSE_GRACE
+        )
+        if token.revoked_at is not None and not in_grace:
             # Reuse of a rotated token: assume theft, kill the whole family.
             await db.execute(
                 update(RefreshToken)
@@ -100,8 +108,9 @@ async def refresh(db: AsyncSession, raw_token: str | None, user_agent: str | Non
                 token.revoked_at = now()
                 raise UnauthenticatedError("User inactive")
             new_token, raw = _issue_refresh(db, user.id, token.family_id, user_agent, ip)
-            token.revoked_at = now()
-            token.replaced_by_id = new_token.id
+            if not in_grace:
+                token.revoked_at = now()
+                token.replaced_by_id = new_token.id
             current = users_crud.to_current_user(user)
     if reuse_detected:
         raise UnauthenticatedError("Refresh token reuse detected")

@@ -38,7 +38,9 @@ select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
 ignore = ["S101", "B008", "RUF012"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106"]
+"tests/**" = ["S105", "S106", "S311"]
+"app/seed_catalog.py" = ["S311"]  # deterministic demo data, not security
+"app/events/worker.py" = ["S311"]  # retry jitter
 "app/cli.py" = ["S105"]
 
 [tool.pytest.ini_options]
@@ -46,4 +48,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
-markers = ["integration: needs the test database"]
+markers = [
+  "integration: needs the test database",
+  "e2e: needs LocalStack (runs by default in docker compose)",
+]

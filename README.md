@@ -9,8 +9,8 @@ Specs live in [`.kiro/specs`](.kiro/specs) and conventions in [`.kiro/steering`]
 | Spec | Status |
 |---|---|
 | 01 Foundation and auth | ✅ done |
-| 02 Catalog, ordering and events | next |
-| 03 Ordering assistant | planned |
+| 02 Catalog, ordering and events | ✅ done |
+| 03 Ordering assistant | next |
 | 04 Agent observability and evals | planned |
 | 05 Autonomous and multi-agent | planned |
 
@@ -51,6 +51,36 @@ The login page shows one-click buttons for these when `environment` in `frontend
 docker compose exec backend python -m app.cli create-admin --email you@example.com --name "Your Name"
 ```
 
+## Demo walkthrough
+
+1. Sign in as the **orderer**. The dashboard lists locations on route R-101 that still need an order for the
+   next delivery date, with live cutoff countdowns.
+2. Click **Start** on a location → the Order Builder opens on a new draft. **Apply suggestions** fills
+   quantities from the location's last 4 same-weekday orders (8 weeks of history are seeded); hover a
+   suggestion to see the history it came from. Adjust quantities (min/max are enforced), **Save draft**.
+3. **Review** → **Place order** → confirm. The order is written together with an `OrderPlaced` outbox row
+   in one transaction; the worker publishes it to EventBridge and the order shows **Sent**.
+4. Sign in as the **admin** → **Events** shows every outbox event, its payload, and a Retry button for
+   failed ones.
+
+To see a failure: `docker compose stop localstack`, place an order, watch it retry with backoff; after 8
+attempts it becomes FAILED and an alert appears on the dashboard. `docker compose start localstack`, retry
+it from Admin → Events, and the alert resolves itself.
+
+## Events
+
+Placed and cancelled orders are published to the EventBridge bus `ordersense-events` with source
+`ordersense.orders` and detail-type `OrderPlaced` / `OrderCancelled`. Delivery is at-least-once with a
+stable `event_id` for de-duplication; events for one order are published in order. Money is a decimal
+string (`"12.50"`). JSON Schemas: [`backend/docs/events/`](backend/docs/events/) (regenerate with
+`docker compose exec backend python -m app.cli export-event-schemas`; a test fails if they drift).
+
+Locally a rule routes every event to the SQS queue `ordersense-events-debug`. Read it with:
+
+```bash
+docker compose exec localstack awslocal sqs receive-message --queue-url http://localhost:4566/000000000000/ordersense-events-debug --max-number-of-messages 10
+```
+
 ## Tests and checks
 
 ```bash
@@ -60,7 +90,8 @@ docker compose exec frontend npm test
 docker compose exec frontend npm run lint
 ```
 
-Integration tests migrate `ordersense_test` once per run and roll back every test's transaction.
+Integration tests migrate `ordersense_test` once per run and roll back every test's transaction. The
+`e2e` test places an order and reads its event back from LocalStack; skip it with `pytest -m "not e2e"`.
 
 ## Useful commands
 

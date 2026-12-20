@@ -1,0 +1,291 @@
+{
+  "$defs": {
+    "Cancellation": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled_at": {
+          "format": "date-time",
+          "title": "Cancelled At",
+          "type": "string"
+        },
+        "cancelled_by": {
+          "$ref": "#/$defs/UserRef"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "cancelled_at",
+        "cancelled_by"
+      ],
+      "title": "Cancellation",
+      "type": "object"
+    },
+    "EventLine": {
+      "additionalProperties": false,
+      "properties": {
+        "line_amount": {
+          "examples": [
+            "12.50"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Line Amount",
+          "type": "string"
+        },
+        "product_name": {
+          "title": "Product Name",
+          "type": "string"
+        },
+        "quantity": {
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "unit_price": {
+          "examples": [
+            "12.50"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Unit Price",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sku",
+        "product_name",
+        "quantity",
+        "unit_price",
+        "line_amount"
+      ],
+      "title": "EventLine",
+      "type": "object"
+    },
+    "OrderSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/Ref"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "delivery_date": {
+          "format": "date",
+          "title": "Delivery Date",
+          "type": "string"
+        },
+        "delivery_location": {
+          "$ref": "#/$defs/Ref"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/EventLine"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Notes"
+        },
+        "order_id": {
+          "format": "uuid",
+          "title": "Order Id",
+          "type": "string"
+        },
+        "order_number": {
+          "title": "Order Number",
+          "type": "string"
+        },
+        "placed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Placed At"
+        },
+        "placed_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UserRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "route": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source": {
+          "enum": [
+            "ui",
+            "assistant",
+            "system"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "DRAFT",
+            "PLACED",
+            "CANCELLED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "total_amount": {
+          "examples": [
+            "12.50"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Total Amount",
+          "type": "string"
+        },
+        "total_quantity": {
+          "title": "Total Quantity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "order_id",
+        "order_number",
+        "status",
+        "delivery_date",
+        "currency",
+        "delivery_location",
+        "route",
+        "account",
+        "total_quantity",
+        "total_amount",
+        "notes",
+        "placed_at",
+        "placed_by",
+        "source",
+        "lines"
+      ],
+      "title": "OrderSnapshot",
+      "type": "object"
+    },
+    "Ref": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "name"
+      ],
+      "title": "Ref",
+      "type": "object"
+    },
+    "UserRef": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "UserRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Detail of an `OrderPlaced` event.",
+  "properties": {
+    "cancellation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Cancellation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "correlation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Correlation Id"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "order": {
+      "$ref": "#/$defs/OrderSnapshot"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event_id",
+    "occurred_at",
+    "correlation_id",
+    "order"
+  ],
+  "title": "OrderPlaced detail (schema 1.0)",
+  "type": "object",
+  "x-eventbridge": {
+    "detail-type": "OrderPlaced",
+    "source": "ordersense.orders"
+  }
+}

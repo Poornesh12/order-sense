@@ -55,10 +55,14 @@ async def seed_users(db, routes: dict[str, Route]) -> None:
 async def seed() -> None:
     if get_settings().app_env == "prod":
         sys.exit("Refusing to seed: APP_ENV is prod")
+    from app.seed_catalog import seed_catalog, seed_history
+
     async with writer().session() as db, transaction(db):
         routes = await seed_routes(db)
         await seed_users(db, routes)
-    print("seed: ok")
+        await seed_catalog(db)
+        history = await seed_history(db)
+    print(f"seed: ok (history orders created: {history})")
 
 
 async def create_admin(email: str, name: str) -> None:
@@ -77,16 +81,30 @@ async def create_admin(email: str, name: str) -> None:
     print(f"created admin {email}")
 
 
+def export_event_schemas() -> None:
+    from app.events.contracts import json_schemas
+
+    target = SEED_DIR.parent / "docs" / "events"
+    target.mkdir(parents=True, exist_ok=True)
+    for name, schema in json_schemas().items():
+        (target / name).write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n")
+        print(f"wrote {target / name}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("seed", help="load demo data (idempotent)")
+    sub.add_parser("export-event-schemas", help="write docs/events/*.json from the event contracts")
     admin = sub.add_parser("create-admin", help="create an admin user")
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
     args = parser.parse_args(argv)
 
     setup_logging(get_settings().log_level)
+    if args.command == "export-event-schemas":
+        export_event_schemas()
+        return
 
     async def run() -> None:
         try:

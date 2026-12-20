@@ -80,6 +80,16 @@ export const theme = createTheme({
         root: { borderRadius: 10, paddingInline: 16 },
         sizeLarge: { paddingBlock: 11, fontSize: '0.95rem' },
       },
+      variants: [
+        {
+          // Lime text on white is too faint; use the darker green in light mode.
+          props: (p) => p.color === 'primary' && (p.variant === 'outlined' || p.variant === 'text'),
+          style: ({ theme }) => ({
+            color: theme.vars?.palette.primary.dark,
+            ...theme.applyStyles('dark', { color: theme.vars?.palette.primary.main }),
+          }),
+        },
+      ],
     },
     MuiCard: {
       defaultProps: { elevation: 0 },
