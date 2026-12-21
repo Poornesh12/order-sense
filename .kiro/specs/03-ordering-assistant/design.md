@@ -104,7 +104,7 @@ class GeminiLLMClient(LLMClient):   # google-genai; store=false; 60 s timeout; 2
 class ScriptedLLMClient(LLMClient): # tests: returns queued LLMResponses and records what it was sent
 ```
 
-- Use the SDK's **Interactions API** with `store=false` (Google's recommendation for new code; `generateContent` is still supported). Send the full trimmed history each call. **Confirm the exact request/response shapes against the current `google-genai` docs during implementation**; only this file depends on them.
+- **Implemented with `models.generate_content`** (function declarations via `parameters_json_schema`, automatic function calling disabled, `store=False`), sending the full trimmed history each call. The Interactions API (`client.interactions.create`) exists in google-genai 3.12, but its request/response types are a large, loosely typed "steps" protocol that couldn't be verified offline without an API key, while `generate_content`'s types are fully typed and the mapping is unit-tested against them. Both are stateless from our side, so Postgres stays the only memory. Switching later touches only this file.
 - **Opaque model state:** thinking models attach state to function-call turns (e.g. thought signatures) that must be sent back unchanged on the next request. The client returns it as `provider_state`; the runner stores it on the assistant message and replays it. Tests check it is round-tripped.
 - Tool declarations come from `ToolSpec.parameters_schema()` (JSON Schema produced from the Pydantic args model).
 - Use the SDK's default safety settings.

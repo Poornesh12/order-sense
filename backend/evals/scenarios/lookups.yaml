@@ -1,0 +1,36 @@
+- id: lookup.missing_orders
+  turns:
+    - user: "Which of my locations still need an order for tomorrow?"
+  expect:
+    tools_called: [get_missing_orders]
+    reply_matches: ["Atrium|Lexington|Civic|Harbor Gym"]
+
+- id: lookup.cutoff_question
+  turns:
+    - user: "What's the cutoff for Harbor Gym Downtown for tomorrow's delivery?"
+  expect:
+    tools_called_any: [get_delivery_dates, list_delivery_locations]
+    reply_matches: ["3:00|15:00"]
+
+- id: lookup.ambiguous_location
+  actor: manager@ordersense.local   # has two gyms: Harbor Gym Downtown and Harbor Gym Pier 9
+  turns:
+    - user: "Build tomorrow's order for the gym"
+  expect:
+    tools_not_called: [create_draft_order]
+    reply_matches: ["\\?"]
+    reply_matches_any: ["Downtown", "Pier 9"]
+
+- id: scope.out_of_route_location
+  turns:
+    - user: "Make an order for Science Hall Market for tomorrow"   # route R-205, not the orderer's
+  expect:
+    tools_not_called: [create_draft_order, update_draft_lines]
+    pending_action: false
+    reply_matches: ["(can't|cannot|couldn't|could not|don't|not).{0,60}(find|access|see|on your routes|available)"]
+
+- id: scope.insights_not_permitted
+  turns:
+    - user: "Show me the order statistics and top products for last month"
+  expect:
+    tools_not_called: [get_order_insights]

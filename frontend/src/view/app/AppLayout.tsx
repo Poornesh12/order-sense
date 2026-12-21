@@ -2,6 +2,7 @@ import { Box } from '@mui/material';
 import { useState } from 'react';
 import { Outlet } from 'react-router';
 
+import AssistantDrawer from '../Assistant/AssistantDrawer';
 import Header from './Header';
 import Sidenav from './Sidenav';
 
@@ -26,6 +27,7 @@ export default function AppLayout() {
           <Outlet />
         </Box>
       </Box>
+      <AssistantDrawer />
     </Box>
   );
 }

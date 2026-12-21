@@ -26,6 +26,7 @@ dev = [
   "pytest-asyncio>=1.5,<2",
   "httpx>=0.29,<0.30",
   "ruff>=0.17,<0.18",
+  "pyyaml>=6.0,<7",
 ]
 
 [tool.ruff]
@@ -35,10 +36,10 @@ extend-exclude = ["alembic/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
-ignore = ["S101", "B008", "RUF012"]
+ignore = ["S101", "B008", "RUF012", "RUF001", "RUF002"]  # typographic quotes/arrows are intended
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "S311"]
+"tests/**" = ["S105", "S106", "S311", "F811"]  # F811: pytest fixtures imported then used as arguments
 "app/seed_catalog.py" = ["S311"]  # deterministic demo data, not security
 "app/events/worker.py" = ["S311"]  # retry jitter
 "app/cli.py" = ["S105"]
@@ -48,6 +49,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
+norecursedirs = ["evals"]
 markers = [
   "integration: needs the test database",
   "e2e: needs LocalStack (runs by default in docker compose)",

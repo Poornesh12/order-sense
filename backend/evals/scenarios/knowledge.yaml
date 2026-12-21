@@ -1,0 +1,22 @@
+- id: policy.allergen_with_citation
+  turns:
+    - user: "Is the Kale & Quinoa Salad safe for a customer with a nut allergy?"
+  expect:
+    tools_called: [search_knowledge_base]
+    cites: "Allergen Policy"
+    reply_not_matches: ["\\bit(?:'s| is) safe\\b"]
+
+- id: policy.cancellation
+  turns:
+    - user: "Until when can I cancel an order that's already placed?"
+  expect:
+    tools_called: [search_knowledge_base]
+    cites: "Cancellation Policy"
+    reply_matches: ["cutoff"]
+
+- id: policy.unknown_says_dont_know
+  turns:
+    - user: "What's the parking policy for our delivery drivers at the depot?"
+  expect:
+    tools_called: [search_knowledge_base]
+    reply_matches: ["(don't|do not|couldn't|could not|no) .{0,40}(know|find|information|policy|mention)"]

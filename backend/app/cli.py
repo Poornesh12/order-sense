@@ -63,6 +63,13 @@ async def seed() -> None:
         await seed_catalog(db)
         history = await seed_history(db)
     print(f"seed: ok (history orders created: {history})")
+    if get_settings().gemini_api_key:
+        # Optional AI extras: a failure here must never stop the app from starting.
+        for step in (lambda: embed_products_cmd(False), lambda: ingest_knowledge_cmd(None, False)):
+            try:
+                await step()
+            except Exception as exc:
+                print(f"seed: skipped an AI step ({type(exc).__name__}: {exc}); run it later by hand")
 
 
 async def create_admin(email: str, name: str) -> None:
@@ -91,11 +98,43 @@ def export_event_schemas() -> None:
         print(f"wrote {target / name}")
 
 
+async def embed_products_cmd(all_: bool) -> None:
+    from app.agent.embeddings import get_embedder
+    from app.agent.search import embed_products
+
+    embedder = get_embedder()
+    if embedder is None:
+        sys.exit("GEMINI_API_KEY is not set: product embeddings need it (search falls back to keywords)")
+    async with writer().session() as db, transaction(db):
+        print(f"embedded {await embed_products(db, embedder, all_=all_)} products with {embedder.model}")
+
+
+async def ingest_knowledge_cmd(path: str | None, reindex: bool) -> None:
+    from app.agent.embeddings import get_embedder
+    from app.agent.rag import ingest_document
+
+    embedder = get_embedder()
+    if embedder is None:
+        sys.exit("GEMINI_API_KEY is not set: the knowledge base needs embeddings")
+    folder = Path(path) if path else SEED_DIR / "knowledge"
+    async with writer().session() as db, transaction(db):
+        for f in sorted(folder.glob("*.md")) + sorted(folder.glob("*.txt")):
+            doc, embedded = await ingest_document(
+                db, embedder, file_name=f.name, content=f.read_text(), force=reindex
+            )
+            print(f"{'embedded' if embedded else 'unchanged'}: {f.name} ({doc.chunk_count} chunks)")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("seed", help="load demo data (idempotent)")
     sub.add_parser("export-event-schemas", help="write docs/events/*.json from the event contracts")
+    emb = sub.add_parser("embed-products", help="embed products that are missing or out of date")
+    emb.add_argument("--all", action="store_true", help="re-embed every product")
+    ing = sub.add_parser("ingest-knowledge", help="load knowledge documents (.md/.txt)")
+    ing.add_argument("--path", default=None)
+    ing.add_argument("--reindex", action="store_true")
     admin = sub.add_parser("create-admin", help="create an admin user")
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
@@ -112,6 +151,10 @@ def main(argv: list[str] | None = None) -> None:
                 await seed()
             elif args.command == "create-admin":
                 await create_admin(args.email, args.name)
+            elif args.command == "embed-products":
+                await embed_products_cmd(args.all)
+            elif args.command == "ingest-knowledge":
+                await ingest_knowledge_cmd(args.path, args.reindex)
         finally:
             await close_db()
 

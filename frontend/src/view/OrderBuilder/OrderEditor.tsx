@@ -30,11 +30,12 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useBlocker, useNavigate, useParams } from 'react-router';
 
 import { StatusChip } from '../../components/OrderChips';
 import { urls } from '../../config/config';
+import { useAppSelector } from '../../hooks/store';
 import { useApi } from '../../hooks/useApi';
 import { useNow } from '../../hooks/useNow';
 import type { Menu, MenuItem, Order, OrderSummary, SuggestionItem } from '../../redux/orderTypes';
@@ -120,6 +121,11 @@ function Editor({ order, menu, suggestions, onSaved, onReload }: EditorProps) {
   const [confirmSuggest, setConfirmSuggest] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // When the assistant changes this draft: reload silently if there are no local edits, otherwise ask.
+  const assistantChangedAt = useAppSelector((st) => st.assistant.changedOrders[order.order_number]);
+  const [mountedAt] = useState(() => Date.now());
+  const changedElsewhere = assistantChangedAt !== undefined && assistantChangedAt > mountedAt;
+
   const suggestionBy = useMemo(
     () => new Map(suggestions.map((s) => [s.product_id, s])),
     [suggestions],
@@ -127,6 +133,9 @@ function Editor({ order, menu, suggestions, onSaved, onReload }: EditorProps) {
   const dirty = menu.items.some(
     (i) => (Number(qty[i.product_id]) || 0) !== (Number(initial[i.product_id]) || 0),
   );
+  useEffect(() => {
+    if (changedElsewhere && !dirty) onReload();
+  }, [changedElsewhere, dirty, onReload]);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
@@ -297,6 +306,19 @@ function Editor({ order, menu, suggestions, onSaved, onReload }: EditorProps) {
         {saving && <LinearProgress />}
       </Card>
 
+      {changedElsewhere && dirty && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={onReload}>
+              Reload
+            </Button>
+          }
+        >
+          The assistant changed this order — reload? Your unsaved edits here will be discarded.
+        </Alert>
+      )}
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}

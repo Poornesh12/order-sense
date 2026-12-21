@@ -1,5 +1,13 @@
 """Importing this package registers every model on Base.metadata (used by Alembic autogenerate)."""
 
+from app.models.assistant import (
+    AssistantConversation,
+    AssistantMessage,
+    AssistantPendingAction,
+    AssistantTurn,
+    KnowledgeChunk,
+    KnowledgeDocument,
+)
 from app.models.audit import AuditEvent
 from app.models.auth import (
     LoginAttempt,
@@ -19,9 +27,15 @@ __all__ = [
     "ORDER_NUMBER_SEQ",
     "Account",
     "Alert",
+    "AssistantConversation",
+    "AssistantMessage",
+    "AssistantPendingAction",
+    "AssistantTurn",
     "AuditEvent",
     "Base",
     "DeliveryLocation",
+    "KnowledgeChunk",
+    "KnowledgeDocument",
     "LoginAttempt",
     "Menu",
     "MenuItem",

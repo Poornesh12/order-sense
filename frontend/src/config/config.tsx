@@ -52,4 +52,13 @@ export const urls = {
   adminEvents: () => '/admin/events',
   adminEvent: (id: string) => `/admin/events/${id}`,
   adminEventRetry: (id: string) => `/admin/events/${id}/retry`,
+  assistantStatus: () => '/assistant/status',
+  conversations: () => '/assistant/conversations',
+  conversation: (id: string) => `/assistant/conversations/${id}`,
+  conversationMessages: (id: string) => `/assistant/conversations/${id}/messages`,
+  actionConfirm: (id: string) => `/assistant/actions/${id}/confirm`,
+  actionReject: (id: string) => `/assistant/actions/${id}/reject`,
+  knowledge: () => '/admin/knowledge',
+  knowledgeDoc: (id: number) => `/admin/knowledge/${id}`,
+  knowledgeReindex: () => '/admin/knowledge/reindex',
 };

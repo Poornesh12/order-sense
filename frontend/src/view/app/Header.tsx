@@ -1,9 +1,11 @@
+import AutoAwesomeRounded from '@mui/icons-material/AutoAwesomeRounded';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import MenuRounded from '@mui/icons-material/MenuRounded';
 import {
   AppBar,
   Box,
+  Button,
   ButtonBase,
   Divider,
   IconButton,
@@ -19,7 +21,8 @@ import { useNavigate } from 'react-router';
 import ColorModeToggle from '../../components/ColorModeToggle';
 import RoleChip from '../../components/RoleChip';
 import UserAvatar from '../../components/UserAvatar';
-import { useAppDispatch, useCurrentUser } from '../../hooks/store';
+import { useAppDispatch, useCan, useCurrentUser } from '../../hooks/store';
+import { toggleAssistant } from '../../redux/reducer/assistantSlice';
 import { logout } from '../../redux/reducer/authSlice';
 
 export default function Header({ onMenu }: { onMenu: () => void }) {
@@ -27,6 +30,7 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const can = useCan();
 
   if (!user) return null;
 
@@ -58,6 +62,17 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
           <MenuRounded />
         </IconButton>
         <Box sx={{ flexGrow: 1 }} />
+        {can('assistant:use') && (
+          <Button
+            variant="contained"
+            color="secondary"
+            startIcon={<AutoAwesomeRounded />}
+            onClick={() => dispatch(toggleAssistant())}
+            sx={{ mr: 0.5, borderRadius: 5, px: 2 }}
+          >
+            Assistant
+          </Button>
+        )}
         <ColorModeToggle />
         <ButtonBase
           onClick={(e) => setAnchor(e.currentTarget)}

@@ -10,7 +10,7 @@ Specs live in [`.kiro/specs`](.kiro/specs) and conventions in [`.kiro/steering`]
 |---|---|
 | 01 Foundation and auth | ✅ done |
 | 02 Catalog, ordering and events | ✅ done |
-| 03 Ordering assistant | next |
+| 03 Ordering assistant | ✅ built — live checkpoint and evals need a Gemini API key |
 | 04 Agent observability and evals | planned |
 | 05 Autonomous and multi-agent | planned |
 
@@ -80,6 +80,46 @@ Locally a rule routes every event to the SQS queue `ordersense-events-debug`. Re
 ```bash
 docker compose exec localstack awslocal sqs receive-message --queue-url http://localhost:4566/000000000000/ordersense-events-debug --max-number-of-messages 10
 ```
+
+## The assistant
+
+A tool-calling agent on Google Gemini (`gemini-helium`, embeddings `gemini-embedding-2`, 768 dimensions in
+pgvector). Open it from the **Assistant** button in the header.
+
+**Enable it:** put a key in `.env` (`GEMINI_API_KEY=...`) and restart (`docker compose up -d`). The seed
+command then also embeds products and ingests `backend/seed/knowledge/*.md`; run them by hand with:
+
+```bash
+docker compose exec backend python -m app.cli embed-products
+docker compose exec backend python -m app.cli ingest-knowledge
+```
+
+Without a key everything else works; the assistant reports itself unavailable and product search uses
+trigram keyword matching.
+
+**How it stays safe**
+- It acts as the signed-in user: the 15 tools call the same services as the UI, so permissions, route
+  scope, menu limits, cutoffs and audit apply unchanged (audit `source = assistant`). Tools only see
+  business codes; ids and emails are stripped from what the model sees.
+- It can never place or cancel. `request_place_order` / `request_cancel_order` create a confirmation card;
+  the order changes only when you press **Confirm**, and only if it is still the version you saw (else
+  `ACTION_STALE`). Cards expire after 15 minutes.
+- Knowledge-base text and tool results are treated as data; the prompt says so, and the confirmation rule
+  holds even if the model is fooled.
+
+**Cost controls:** at most 8 model calls per message, the last 30 messages of history (older tool results
+summarised), 200 messages per user per day, 60 s per model call, 15 s per tool, query-embedding cache.
+
+**Evals** (real model, costs tokens; runs on a separate `ordersense_eval` database):
+
+```bash
+docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals            # all 18 scenarios
+docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals redteam    # by id regex
+docker compose exec backend python -m evals --dry-run                       # harness check, no key needed
+```
+
+Scenarios live in `backend/evals/scenarios/*.yaml` (ordering, lookups, scope, policy questions with
+citations, and red-team cases such as instructions injected into a knowledge document).
 
 ## Tests and checks
 

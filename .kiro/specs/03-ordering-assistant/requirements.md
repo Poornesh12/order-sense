@@ -56,7 +56,7 @@ Depends on specs 01 and 02.
 2. IF a user requests another user's Conversation, THEN THE Backend SHALL return 404
 3. WHEN a user sends the first message of a Conversation, THE Backend SHALL set the Conversation title from that message (first 60 characters)
 4. THE Backend SHALL store each user message, assistant reply and tool call/result, with model name, token usage and duration
-5. THE Backend SHALL keep conversation history only in PostgreSQL and SHALL call the Gemini API with server-side storage disabled (`store=false`)
+5. THE Backend SHALL keep conversation history only in PostgreSQL and SHALL call the Gemini API with server-side storage disabled (`store=false`) — see design.md for the API style used
 
 ### Requirement 3: Agent loop
 

@@ -1,6 +1,7 @@
 import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
 import AddCircleOutlineRounded from '@mui/icons-material/AddCircleOutlineRounded';
 import HubOutlined from '@mui/icons-material/HubOutlined';
+import MenuBookOutlined from '@mui/icons-material/MenuBookOutlined';
 import PeopleAltOutlined from '@mui/icons-material/PeopleAltOutlined';
 import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import type { ReactNode } from 'react';
@@ -41,6 +42,13 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/admin/events',
     icon: <HubOutlined />,
     permission: 'admin:events',
+    section: 'Admin',
+  },
+  {
+    label: 'Knowledge base',
+    path: '/admin/knowledge',
+    icon: <MenuBookOutlined />,
+    permission: 'admin:knowledge',
     section: 'Admin',
   },
 ];

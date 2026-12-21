@@ -38,6 +38,14 @@ class Settings(BaseSettings):
     gemini_api_key: str = Field(default="", repr=False)
     gemini_model: str = "gemini-helium"
     gemini_embedding_model: str = "gemini-embedding-2"
+    gemini_timeout_s: float = 60.0
+
+    assistant_max_steps: int = 8
+    assistant_history_messages: int = 30
+    assistant_daily_message_limit: int = 200
+    assistant_action_ttl_min: int = 15
+    assistant_tool_timeout_s: float = 15.0
+    knowledge_min_similarity: float = 0.55
 
     @model_validator(mode="after")
     def _check_secret_strength(self) -> "Settings":

@@ -1,0 +1,136 @@
+"""Embedding clients. Only this module knows the embedding API.
+
+`gemini-embedding-2` has no task-type setting; the task goes into the text. The prefixes below are the
+documented formats for retrieval (checked against Google's embeddings docs, Dec 2026).
+"""
+
+import asyncio
+import hashlib
+import math
+import time
+from collections.abc import Sequence
+from typing import Protocol
+
+from app.core.config import get_settings
+from app.models.assistant import EMBEDDING_DIM
+
+QUERY_PREFIX = "task: search result | query: {text}"
+DOCUMENT_PREFIX = "title: {title} | text: {text}"
+BATCH_SIZE = 100
+QUERY_CACHE_TTL_S = 600
+
+
+class EmbeddingClient(Protocol):
+    model: str
+
+    async def embed_documents(self, texts: Sequence[tuple[str, str]]) -> list[list[float]]:
+        """`texts` = (title, text) pairs."""
+
+    async def embed_query(self, text: str) -> list[float]: ...
+
+
+class _QueryCache:
+    def __init__(self) -> None:
+        self._items: dict[str, tuple[float, list[float]]] = {}
+
+    def get(self, key: str) -> list[float] | None:
+        hit = self._items.get(key)
+        if hit and time.monotonic() - hit[0] < QUERY_CACHE_TTL_S:
+            return hit[1]
+        self._items.pop(key, None)
+        return None
+
+    def put(self, key: str, value: list[float]) -> None:
+        if len(self._items) > 2000:
+            self._items.clear()
+        self._items[key] = (time.monotonic(), value)
+
+
+class GeminiEmbeddingClient:
+    def __init__(self, api_key: str | None = None, model: str | None = None):
+        from google import genai
+        from google.genai import types
+
+        settings = get_settings()
+        self.types = types
+        self.model = model or settings.gemini_embedding_model
+        self.client = genai.Client(api_key=api_key or settings.gemini_api_key)
+        self.cache = _QueryCache()
+
+    async def _embed(self, texts: list[str]) -> list[list[float]]:
+        # gemini-embedding-2 is multimodal: a plain list of strings is read as ONE multi-part input and
+        # returns a single vector. One Content per text gives one vector per text (verified live).
+        t = self.types
+        response = await asyncio.wait_for(
+            self.client.aio.models.embed_content(
+                model=self.model,
+                contents=[t.Content(parts=[t.Part(text=x)]) for x in texts],
+                config=t.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM),
+            ),
+            timeout=60,
+        )
+        vectors = [list(e.values or []) for e in response.embeddings or []]
+        if len(vectors) != len(texts) or any(len(v) != EMBEDDING_DIM for v in vectors):
+            raise RuntimeError(f"embedding API returned {len(vectors)} vectors for {len(texts)} texts")
+        return vectors
+
+    async def embed_documents(self, texts: Sequence[tuple[str, str]]) -> list[list[float]]:
+        out: list[list[float]] = []
+        items = [DOCUMENT_PREFIX.format(title=title or "none", text=text) for title, text in texts]
+        for i in range(0, len(items), BATCH_SIZE):
+            out.extend(await self._embed(items[i : i + BATCH_SIZE]))
+        return out
+
+    async def embed_query(self, text: str) -> list[float]:
+        key = text.strip().lower()
+        cached = self.cache.get(key)
+        if cached is not None:
+            return cached
+        vector = (await self._embed([QUERY_PREFIX.format(text=text)]))[0]
+        self.cache.put(key, vector)
+        return vector
+
+
+class FakeEmbeddingClient:
+    """Deterministic bag-of-words vectors: texts sharing words get similar vectors. For tests only.
+
+    `fixed` maps an exact text to a vector, to force a known ranking.
+    """
+
+    model = "fake-embedding"
+
+    def __init__(self, fixed: dict[str, list[float]] | None = None):
+        self.fixed = fixed or {}
+        self.query_calls = 0
+
+    @staticmethod
+    def vector(text: str) -> list[float]:
+        v = [0.0] * EMBEDDING_DIM
+        for word in text.lower().replace(".", " ").replace(",", " ").split():
+            h = int(hashlib.sha256(word.encode()).hexdigest(), 16)
+            v[h % EMBEDDING_DIM] += 1.0
+        norm = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / norm for x in v]
+
+    async def embed_documents(self, texts: Sequence[tuple[str, str]]) -> list[list[float]]:
+        return [self.fixed.get(text) or self.vector(f"{title} {text}") for title, text in texts]
+
+    async def embed_query(self, text: str) -> list[float]:
+        self.query_calls += 1
+        return self.fixed.get(text) or self.vector(text)
+
+
+_embedder: EmbeddingClient | None = None
+
+
+def get_embedder() -> EmbeddingClient | None:
+    """The process-wide embedding client, or None when no API key is configured (keyword fallback)."""
+    global _embedder
+    if _embedder is None and get_settings().gemini_api_key:
+        _embedder = GeminiEmbeddingClient()
+    return _embedder
+
+
+def set_embedder(client: EmbeddingClient | None) -> None:
+    global _embedder
+    _embedder = client

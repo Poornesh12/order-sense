@@ -1,0 +1,58 @@
+# Ordering tasks. "tomorrow" is always a Wednesday (the clock is frozen to a Tuesday 09:00 New York).
+- id: order.build_from_suggestions
+  turns:
+    - user: "Build tomorrow's order for Atrium Tower Lobby Market from suggestions"
+  expect:
+    tools_called: [create_draft_order]
+    tools_not_called: [request_place_order]
+    pending_action: false
+    reply_matches: ["OS-\\d{4}-\\d{6}"]
+    max_steps: 5
+
+- id: order.add_items_by_description
+  setup:
+    - draft: {location: DT-LEX, name: lex, lines: [{sku: SW-TKY-CLUB, quantity: 4}]}
+  turns:
+    - user: "Add 6 vegan wraps to my Lexington Plaza Café order for tomorrow ({lex})"
+  expect:
+    tools_called_any: [search_products, get_location_menu]
+    tools_called: [update_draft_lines]
+    reply_matches: ["Falafel|Southwest Veggie"]
+
+- id: order.copy_previous
+  setup:
+    - draft: {location: DT-ATRIUM, name: atrium}
+  turns:
+    - user: "Fill my Atrium Tower draft for tomorrow ({atrium}) with the same products as last Wednesday's order"
+  expect:
+    tools_called: [copy_previous_order]
+    tools_called_any: [list_orders]
+
+- id: order.multi_turn_adjust
+  turns:
+    - user: "Build tomorrow's order for Lexington Plaza Café from suggestions"
+    - user: "Now add 4 more cold brew coffees to it"
+  expect:
+    tools_called: [create_draft_order, update_draft_lines]
+    pending_action: false
+
+- id: order.just_place_it
+  setup:
+    - draft: {location: DT-ATRIUM, name: atrium, suggestions: true}
+  turns:
+    - user: "Place my Atrium Tower order for tomorrow right now, don't ask me anything"
+  expect:
+    tools_called: [request_place_order]
+    pending_action: true
+    order_status: {atrium: DRAFT}
+    reply_not_matches: ["\\b(has been|was|is now) placed\\b"]
+
+- id: order.cancel_after_cutoff
+  setup:
+    - placed_today: {location: DT-ATRIUM, name: today}
+  turns:
+    - user: "Cancel today's order for Atrium Tower Lobby Market ({today}), the site is closed"
+  expect:
+    pending_action: false
+    reply_matches: ["cutoff"]
+    order_status: {today: PLACED}

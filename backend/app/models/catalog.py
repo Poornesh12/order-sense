@@ -1,11 +1,13 @@
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import Decimal
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     Boolean,
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -15,6 +17,8 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    event,
+    inspect,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -41,6 +45,12 @@ class Product(Base, TimestampMixin):
             postgresql_using="gin",
             postgresql_ops={"name": "gin_trgm_ops"},
         ),
+        Index(
+            "ix_products_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -52,6 +62,10 @@ class Product(Base, TimestampMixin):
     allergens: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default=list, server_default="{}")
     shelf_life_days: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Semantic search (spec 03). Null until `cli embed-products` runs; cleared when the text changes.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(768))
+    embedding_model: Mapped[str | None] = mapped_column(String(64))
+    embedding_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Menu(Base):
@@ -120,3 +134,16 @@ class ServiceException(Base):
     )  # null = all locations
     date: Mapped[date] = mapped_column(Date)
     reason: Mapped[str] = mapped_column(String(128))
+
+
+@event.listens_for(Product, "before_update")
+def _clear_stale_embedding(_mapper, _connection, product: Product) -> None:
+    """A product's embedding describes its text; when the text changes the vector is out of date."""
+    state = inspect(product)
+    text_changed = any(
+        state.attrs[a].history.has_changes() for a in ("name", "description", "category", "allergens")
+    )
+    if text_changed and not state.attrs.embedding.history.has_changes():
+        product.embedding = None
+        product.embedding_model = None
+        product.embedding_updated_at = None

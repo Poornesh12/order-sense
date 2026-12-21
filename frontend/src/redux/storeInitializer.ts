@@ -1,9 +1,10 @@
 import { combineReducers, configureStore } from '@reduxjs/toolkit';
 
 import { registerAuthHooks } from '../utils/axiosInstance';
+import assistantReducer from './reducer/assistantSlice';
 import authReducer, { sessionExpired, tokenRefreshed } from './reducer/authSlice';
 
-const rootReducer = combineReducers({ auth: authReducer });
+const rootReducer = combineReducers({ auth: authReducer, assistant: assistantReducer });
 
 export function makeStore(preloaded?: Partial<RootState>) {
   const store = configureStore({ reducer: rootReducer, preloadedState: preloaded as RootState });

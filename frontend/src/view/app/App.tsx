@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import ChangePassword from '../Account/ChangePassword';
 import EventsPage from '../Admin/Events/EventsPage';
+import KnowledgeBasePage from '../Admin/KnowledgeBase/KnowledgeBasePage';
 import UsersPage from '../Admin/Users/UsersPage';
 import Dashboard from '../Dashboard/Dashboard';
 import Login from '../LoginComponent/Login';
@@ -78,6 +79,14 @@ export function buildRoutes() {
           element: (
             <ProtectedRoute permission="admin:events">
               <EventsPage />
+            </ProtectedRoute>
+          ),
+        },
+        {
+          path: 'admin/knowledge',
+          element: (
+            <ProtectedRoute permission="admin:knowledge">
+              <KnowledgeBasePage />
             </ProtectedRoute>
           ),
         },

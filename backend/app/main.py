@@ -8,7 +8,19 @@ from app.core.database import close_db, init_db
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import RequestContextMiddleware
-from app.routers import admin_events, admin_users, alerts, auth, catalog, health, insights, orders, routes
+from app.routers import (
+    admin_events,
+    admin_knowledge,
+    admin_users,
+    alerts,
+    assistant,
+    auth,
+    catalog,
+    health,
+    insights,
+    orders,
+    routes,
+)
 
 API_PREFIX = "/api/v1"
 
@@ -36,7 +48,19 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
 
     api = APIRouter(prefix=API_PREFIX)
-    for module in (health, auth, routes, catalog, orders, insights, alerts, admin_users, admin_events):
+    for module in (
+        health,
+        auth,
+        routes,
+        catalog,
+        orders,
+        insights,
+        alerts,
+        assistant,
+        admin_users,
+        admin_events,
+        admin_knowledge,
+    ):
         api.include_router(module.router)
     app.include_router(api)
     return app
