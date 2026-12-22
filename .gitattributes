@@ -1,0 +1,3 @@
+# Keep scripts mounted into Linux containers using LF line endings on every OS.
+*.sh text eol=lf
+*.sql text eol=lf
