@@ -77,7 +77,10 @@ class AssistantConversation(Base, TimestampMixin):
 class AssistantTurn(Base):
     __tablename__ = "assistant_turns"
     __table_args__ = (
-        CheckConstraint("status IN ('RUNNING', 'COMPLETED', 'STEP_LIMIT', 'FAILED')", name="status_valid"),
+        CheckConstraint(
+            "status IN ('RUNNING', 'COMPLETED', 'STEP_LIMIT', 'FAILED', 'CANCELLED', 'BUDGET_EXCEEDED')",
+            name="status_valid",
+        ),
         Index(
             "ux_assistant_turns_running",
             "conversation_id",
@@ -93,14 +96,20 @@ class AssistantTurn(Base):
     )
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(String(16), default="RUNNING")
+    parent_turn_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("assistant_turns.id", ondelete="SET NULL")
+    )  # spec 05 sub-agents
     error_code: Mapped[str | None] = mapped_column(String(64))
     steps: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     model: Mapped[str] = mapped_column(String(64))
     prompt_version: Mapped[str] = mapped_column(String(32))
+    toolset_version: Mapped[str | None] = mapped_column(String(16))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AssistantMessage(Base):
@@ -127,6 +136,8 @@ class AssistantMessage(Base):
     prompt_version: Mapped[str | None] = mapped_column(String(32))
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
+    step: Mapped[int | None] = mapped_column(Integer)  # model step this message belongs to (1-based)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=sql_text("clock_timestamp()")
@@ -159,3 +170,23 @@ class AssistantPendingAction(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     result: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AssistantFeedback(Base):
+    """A user's rating of one assistant reply (one per user per message, latest wins)."""
+
+    __tablename__ = "assistant_feedback"
+    __table_args__ = (
+        CheckConstraint("rating IN ('up', 'down')", name="rating_valid"),
+        UniqueConstraint("message_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("assistant_messages.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    rating: Mapped[str] = mapped_column(String(8))
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

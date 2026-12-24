@@ -2,6 +2,7 @@
 
 from app.models.assistant import (
     AssistantConversation,
+    AssistantFeedback,
     AssistantMessage,
     AssistantPendingAction,
     AssistantTurn,
@@ -28,6 +29,7 @@ __all__ = [
     "Account",
     "Alert",
     "AssistantConversation",
+    "AssistantFeedback",
     "AssistantMessage",
     "AssistantPendingAction",
     "AssistantTurn",

@@ -174,3 +174,13 @@ graders:
 - **Replay:** recorded turn + scripted model asking an extra tool → `ReplayDiverged` at the right step.
 - **Graders:** table-driven unit tests per grader. **Cassettes:** same request → same hash; changed tool description → miss with a diff.
 - **Budgets:** scripted usage crosses the budget → `BUDGET_EXCEEDED`.
+
+## Implementation notes and deviations
+
+- **`admin:assistant`** is added to `app/core/permissions.py`. Migration 0001 inserts every code in that
+  module, so on a fresh database 0001 creates it and 0005 adds it only to older databases
+  (`ON CONFLICT DO NOTHING`).
+- **`TOOLSET_VERSION`** hashes the whole registry (name, kind, description, argument schema), not only the
+  tools offered to one user, so one version identifies the code. The snapshot test requires the current
+  hash to be the newest entry in `backend/TOOLSET_CHANGELOG.md`.
+- `assistant_messages.duration_ms` already existed (spec 03); 0005 adds `step` and `started_at`.

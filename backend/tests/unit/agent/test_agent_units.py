@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -438,3 +439,30 @@ def test_provider_selection_and_presets(monkeypatch):
     assert resolve_embeddings().min_similarity == 0.68 and resolve_embeddings().configured
     monkeypatch.setattr(s, "knowledge_min_similarity", 0.5)
     assert resolve_embeddings().min_similarity == 0.5
+
+
+# ---------------------------------------------------------------- toolset version (spec 04, Req 8)
+
+
+def test_toolset_version_is_in_changelog():
+    from app.agent.tools import TOOLSET_VERSION
+    from app.agent.tools.versioning import CHANGELOG
+
+    entries = re.findall(r"^- `([0-9a-f]{12})`", CHANGELOG.read_text(), flags=re.MULTILINE)
+    assert entries, "TOOLSET_CHANGELOG.md has no entries"
+    assert entries[0] == TOOLSET_VERSION, (
+        f"Tool descriptions or schemas changed: TOOLSET_VERSION is now {TOOLSET_VERSION}. "
+        "Add it at the top of the list in backend/TOOLSET_CHANGELOG.md with a note on what changed."
+    )
+
+
+def test_toolset_version_changes_with_a_description():
+    from dataclasses import replace
+
+    from app.agent.tools import REGISTRY
+    from app.agent.tools.versioning import compute_toolset_version
+
+    specs = list(REGISTRY.values())
+    changed = [replace(specs[0], description=specs[0].description + " (edited)"), *specs[1:]]
+    assert compute_toolset_version(specs) == compute_toolset_version(list(reversed(specs)))
+    assert compute_toolset_version(changed) != compute_toolset_version(specs)

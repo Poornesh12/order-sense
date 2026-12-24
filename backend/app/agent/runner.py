@@ -179,6 +179,7 @@ class Runner:
             status="RUNNING",
             model=self.llm.model,
             prompt_version=PROMPT_VERSION,
+            toolset_version=tool_registry.TOOLSET_VERSION,
             started_at=now(),
         )
         try:

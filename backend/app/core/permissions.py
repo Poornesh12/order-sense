@@ -11,6 +11,7 @@ PERMISSIONS: dict[str, str] = {
     "admin:users": "Manage users, roles and route access",
     "admin:knowledge": "Manage the assistant knowledge base",
     "admin:events": "Monitor event publishing",
+    "admin:assistant": "Review assistant turns, traces and feedback",
 }
 
 _ORDERER = ["catalog:view", "order:view", "order:edit", "order:place", "order:cancel", "assistant:use"]

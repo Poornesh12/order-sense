@@ -11,10 +11,10 @@ Make the spec 03 agent measurable: turn events and streaming → tracing → adm
 
 ## Tasks
 
-- [ ] 1. Data model and versioning
-  - [ ] 1.1 Migration `0005_agent_ops` (turn statuses, `toolset_version`, `cancel_requested_at`, `parent_turn_id`, per-message step timing, `assistant_feedback`, `admin:assistant` permission)
+- [x] 1. Data model and versioning
+  - [x] 1.1 Migration `0005_agent_ops` (turn statuses, `toolset_version`, `cancel_requested_at`, `parent_turn_id`, per-message step timing, `assistant_feedback`, `admin:assistant` permission)
     - _Requirements: 1.6, 6.2, 8.1_
-  - [ ] 1.2 `TOOLSET_VERSION` hash + snapshot test + `TOOLSET_CHANGELOG.md`
+  - [x] 1.2 `TOOLSET_VERSION` hash + snapshot test + `TOOLSET_CHANGELOG.md`
     - _Requirements: 8.1, 8.2_
 
 - [ ] 2. Turn events and streaming
