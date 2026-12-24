@@ -5,8 +5,9 @@ from zoneinfo import ZoneInfo
 from google.genai import types as t
 
 from app.agent import tools as registry
-from app.agent.llm import ChatMessage, GeminiLLMClient, ToolCall
 from app.agent.prompts import PROMPT_VERSION, build_system_prompt
+from app.agent.providers import ChatMessage, ToolCall
+from app.agent.providers.gemini import GeminiLLMClient
 from app.agent.rag import chunk_markdown
 from app.agent.runner import summarise_result, to_chat
 from app.agent.tools.base import MAX_LIST, shape_result
@@ -195,9 +196,9 @@ class _FakeModels:
 def _embedder(models):
     from types import SimpleNamespace
 
-    from app.agent.embeddings import GeminiEmbeddingClient
+    from app.agent.providers.gemini import GeminiEmbeddingClient
 
-    client = GeminiEmbeddingClient(api_key="test-key")
+    client = GeminiEmbeddingClient(api_key="test-key", model="gemini-embedding-2")
     client.client = SimpleNamespace(aio=SimpleNamespace(models=models))
     return client
 
@@ -231,7 +232,7 @@ async def test_daily_quota_429_is_not_retried():
     import pytest
     from google.genai import errors
 
-    from app.agent.llm import LLMQuotaError
+    from app.agent.providers import LLMQuotaError
 
     body = {
         "error": {
@@ -263,7 +264,7 @@ async def test_daily_quota_429_is_not_retried():
 def _router(handler):
     import httpx
 
-    from app.agent.llm import OpenAICompatibleLLMClient
+    from app.agent.providers.openai_compat import OpenAICompatibleLLMClient
 
     return OpenAICompatibleLLMClient(
         api_key="test-key",
@@ -345,7 +346,7 @@ async def test_openrouter_daily_cap_fails_fast_and_bursts_retry(monkeypatch):
     import httpx
     import pytest
 
-    from app.agent.llm import LLMQuotaError
+    from app.agent.providers import LLMQuotaError
 
     calls = {"n": 0}
 
@@ -365,7 +366,7 @@ async def test_openrouter_daily_cap_fails_fast_and_bursts_retry(monkeypatch):
     async def no_sleep(_):
         return None
 
-    monkeypatch.setattr("app.agent.llm.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("app.agent.providers.retry.asyncio.sleep", no_sleep)
     seq = iter(
         [
             httpx.Response(429, json={}),
@@ -380,26 +381,60 @@ async def test_openrouter_error_in_200_body_is_retried_then_fails(monkeypatch):
     import httpx
     import pytest
 
-    from app.agent.llm import LLMError
+    from app.agent.providers import LLMError
 
     async def no_sleep(_):
         return None
 
-    monkeypatch.setattr("app.agent.llm.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("app.agent.providers.retry.asyncio.sleep", no_sleep)
     with pytest.raises(LLMError, match="after 3 attempts"):
         await _router(lambda r: httpx.Response(200, json={"error": {"message": "upstream down"}})).generate(
             "s", [ChatMessage("user", text="hi")], []
         )
 
 
-def test_provider_selection(monkeypatch):
-    from app.agent.llm import OpenAICompatibleLLMClient, make_llm_client
+def test_provider_selection_and_presets(monkeypatch):
+    import pytest
+
+    from app.agent.providers import create_llm, resolve_embeddings, resolve_llm
+    from app.agent.providers.config import ProviderConfigError
+    from app.agent.providers.openai_compat import OpenAICompatibleLLMClient
     from app.core.config import get_settings
 
-    monkeypatch.setattr(get_settings(), "llm_provider", "openrouter")
-    monkeypatch.setattr(get_settings(), "openrouter_api_key", "k")
-    assert isinstance(make_llm_client(), OpenAICompatibleLLMClient)
-    assert (
-        get_settings().assistant_configured
-        and get_settings().assistant_model == "nvidia/nemotron-3.5-super-vl:free"
-    )
+    s = get_settings()
+    monkeypatch.setattr(s, "llm_provider", "openrouter")
+    monkeypatch.setattr(s, "openrouter_api_key", "k")
+    cfg = resolve_llm()
+    assert cfg.configured and cfg.model == "nvidia/nemotron-3.5-super-vl:free" and cfg.fallbacks
+    assert cfg.base_url == "https://openrouter.ai/api/v1" and cfg.headers == {"X-Title": "OrderSense"}
+    assert isinstance(create_llm(cfg), OpenAICompatibleLLMClient)
+
+    # Generic overrides win over provider-specific settings.
+    monkeypatch.setattr(s, "llm_model", "some/other-model")
+    monkeypatch.setattr(s, "llm_fallback_models", "a, b")
+    assert (resolve_llm().model, resolve_llm().fallbacks) == ("some/other-model", ("a", "b"))
+
+    # Ollama: local, no key, but no default model either.
+    monkeypatch.setattr(s, "llm_provider", "ollama")
+    monkeypatch.setattr(s, "llm_model", "")
+    monkeypatch.setattr(s, "llm_fallback_models", "")
+    cfg = resolve_llm()
+    assert not cfg.configured and cfg.missing.startswith("LLM_MODEL") and cfg.base_url.endswith(":11434/v1")
+    monkeypatch.setattr(s, "llm_model", "qwen-local")
+    assert resolve_llm().configured and not resolve_llm().api_key
+
+    # A fully custom endpoint needs a base URL.
+    monkeypatch.setattr(s, "llm_provider", "openai_compat")
+    with pytest.raises(ProviderConfigError):
+        resolve_llm()
+
+    # Gemini without a key is not configured and names the missing key.
+    monkeypatch.setattr(s, "llm_provider", "gemini")
+    monkeypatch.setattr(s, "llm_model", "")
+    assert resolve_llm().missing == "GEMINI_API_KEY"
+
+    # Embedding relevance cutoffs come from the preset unless overridden.
+    monkeypatch.setattr(s, "embedding_provider", "local")
+    assert resolve_embeddings().min_similarity == 0.68 and resolve_embeddings().configured
+    monkeypatch.setattr(s, "knowledge_min_similarity", 0.5)
+    assert resolve_embeddings().min_similarity == 0.5

@@ -85,12 +85,25 @@ docker compose exec localstack awslocal sqs receive-message --queue-url http://l
 
 A tool-calling agent. Open it from the **Assistant** button in the header.
 
-**Model providers** (set in `.env`; only `app/agent/llm.py` and `embeddings.py` know about them):
+**Model providers** live in `backend/app/agent/providers/` behind two interfaces (`LLMClient`,
+`EmbeddingClient`). Switch with one line in `.env`, then `docker compose up -d`:
 
-| Setting | Options | Default |
+| `LLM_PROVIDER` | Talks to | Needs |
 |---|---|---|
-| `LLM_PROVIDER` | `openrouter` (any OpenAI-compatible API), `gemini` | `openrouter` with `nvidia/nemotron-3.5-super-vl:free`, falling back to `nvidia/nemotron-3-ultra-550b-a55b:free`, `z-ai/glm-5.3:free` |
-| `EMBEDDING_PROVIDER` | `local` (fastembed `BAAI/bge-base-en-v1.5`, CPU, free), `gemini` | `local` |
+| `openrouter` (current) | OpenRouter, with fallback models | `OPENROUTER_API_KEY` (defaults: `nvidia/nemotron-3.5-super-vl:free` → `nemotron-3-ultra` → `glm-5.3`) |
+| `gemini` | Google Gemini (`google-genai`) | `GEMINI_API_KEY` (default `gemini-helium`) |
+| `ollama` | Local Ollama at `host.docker.internal:11434` | `LLM_MODEL` |
+| `groq` / `openai` | Their OpenAI-compatible APIs | `GROQ_API_KEY` / `OPENAI_API_KEY`, `LLM_MODEL` |
+| `openai_compat` | Any other OpenAI-compatible endpoint | `LLM_BASE_URL`, `LLM_MODEL`, optional `LLM_API_KEY` |
+
+Generic overrides `LLM_MODEL`, `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_FALLBACK_MODELS` win over the
+provider-specific settings. `EMBEDDING_PROVIDER` is `local` (fastembed `BAAI/bge-base-en-v1.5`, CPU, free;
+the default) or `gemini`; each has its own measured knowledge-base cutoff (`KNOWLEDGE_MIN_SIMILARITY`
+overrides it). `GET /api/v1/health/ready` shows the active provider and model.
+
+To add a provider: a module in `app/agent/providers/` with `build_llm(config)` and/or
+`build_embedder(config)`, plus an entry in the registry (`providers/__init__.py`) and a preset
+(`providers/config.py`).
 
 OpenRouter free models are limited to 20 requests/minute and 50/day (1,000/day once the account has
 bought ≥ $10 of credits). Each assistant message uses 2–5 requests. Free endpoints may log prompts, so

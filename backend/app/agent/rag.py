@@ -7,8 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.embeddings import EmbeddingClient
-from app.core.config import get_settings
+from app.agent.providers import EmbeddingClient, resolve_embeddings
 from app.models import KnowledgeChunk, KnowledgeDocument
 
 TARGET_CHARS = 1500
@@ -154,7 +153,7 @@ async def search_knowledge(
             .limit(limit)
         )
     ).all()
-    floor = get_settings().knowledge_threshold
+    floor = resolve_embeddings().min_similarity
     return [
         KnowledgeHit(title, chunk.heading_path, chunk.content, round(float(sim), 3))
         for chunk, title, sim in rows

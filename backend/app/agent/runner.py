@@ -19,9 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import tools as tool_registry
-from app.agent.embeddings import EmbeddingClient
-from app.agent.llm import ChatMessage, LLMClient, LLMError, LLMQuotaError, ToolCall
 from app.agent.prompts import PROMPT_VERSION, build_system_prompt
+from app.agent.providers import ChatMessage, EmbeddingClient, LLMClient, LLMError, LLMQuotaError, ToolCall
 from app.core.config import get_settings
 from app.core.database import transaction
 from app.core.dependencies import CurrentUser

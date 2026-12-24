@@ -3,7 +3,8 @@ import math
 from sqlalchemy import select
 
 from app.agent import rag, search
-from app.agent.embeddings import EMBEDDING_DIM, FakeEmbeddingClient
+from app.agent.providers import EMBEDDING_DIM
+from app.agent.providers.fakes import FakeEmbeddingClient
 from app.models import KnowledgeChunk
 from tests.integration.agent_fixtures import agent_sessions, assistant_app, embedder, llm  # noqa: F401
 from tests.integration.conftest import auth, login
@@ -113,7 +114,7 @@ async def test_admin_knowledge_endpoints(assistant_app, world, db):
 
 
 async def test_knowledge_tool_cites_title_and_heading(assistant_app, world, db, llm, embedder, monkeypatch):
-    from app.agent.llm import call, reply
+    from app.agent.providers.fakes import call, reply
     from app.core.config import get_settings
 
     monkeypatch.setattr(get_settings(), "knowledge_min_similarity", 0.3)

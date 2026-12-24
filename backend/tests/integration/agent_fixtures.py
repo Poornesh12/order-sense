@@ -6,8 +6,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from app.agent.deps import get_embedding_client, get_llm, get_session_factory
-from app.agent.embeddings import FakeEmbeddingClient
-from app.agent.llm import ScriptedLLMClient
+from app.agent.providers.fakes import FakeEmbeddingClient, ScriptedLLMClient
 
 
 @pytest.fixture

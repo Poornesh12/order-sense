@@ -311,28 +311,25 @@ async def main(only: str | None = None, dry_run: bool = False) -> int:
     os.environ["DATABASE_URL"] = url
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from app.agent.embeddings import get_embedder
-    from app.agent.llm import make_llm_client
     from app.agent.prompts import PROMPT_VERSION
-    from app.core.config import get_settings
+    from app.agent.providers import create_llm, get_embedder, resolve_llm
     from app.core.logging import setup_logging
     from app.core.time import today
 
-    settings = get_settings()
-    if not settings.assistant_configured and not dry_run:
-        print(f"The {settings.llm_provider} API key is not set.")
+    llm_config = resolve_llm()
+    if not llm_config.configured and not dry_run:
+        print(f"LLM provider {llm_config.provider!r} needs {llm_config.missing}.")
         return 2
     setup_logging("WARNING", json=False)
     await prepare_database(url)
     engine = create_async_engine(url)
     if dry_run:
-        from app.agent.embeddings import FakeEmbeddingClient
-        from app.agent.llm import ScriptedLLMClient, reply
+        from app.agent.providers.fakes import FakeEmbeddingClient, ScriptedLLMClient, reply
 
         embedder = FakeEmbeddingClient()
         llm = ScriptedLLMClient([reply("(dry run)")] * 100, model="dry-run")
     else:
-        embedder, llm = get_embedder(), make_llm_client()
+        embedder, llm = get_embedder(), create_llm(llm_config)
     clock_now = eval_clock(today())
     print(f"Seeding {url.rsplit('/', 1)[-1]} (catalog, history, embeddings, knowledge)…")
     await seed(async_sessionmaker(engine, expire_on_commit=False), embedder, clock_now.date())

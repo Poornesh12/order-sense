@@ -12,8 +12,7 @@ from loguru import logger
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.embeddings import EmbeddingClient
-from app.agent.llm import ToolDeclaration
+from app.agent.providers import EmbeddingClient, ToolDeclaration
 from app.core.config import get_settings
 from app.core.dependencies import CurrentUser
 from app.core.exceptions import AppError

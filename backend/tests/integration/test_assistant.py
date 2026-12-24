@@ -4,7 +4,8 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
-from app.agent.llm import LLMError, call, reply
+from app.agent.providers import LLMError
+from app.agent.providers.fakes import call, reply
 from app.core import time as clock
 from app.core.config import get_settings
 from app.models import AssistantMessage, AssistantPendingAction, AssistantTurn, AuditEvent, Order

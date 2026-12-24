@@ -63,7 +63,9 @@ async def seed() -> None:
         await seed_catalog(db)
         history = await seed_history(db)
     print(f"seed: ok (history orders created: {history})")
-    if get_settings().embeddings_configured:
+    from app.agent.providers import resolve_embeddings
+
+    if resolve_embeddings().configured:
         # Optional AI extras: a failure here must never stop the app from starting.
         for step in (lambda: embed_products_cmd(False), lambda: ingest_knowledge_cmd(None, False)):
             try:
@@ -99,23 +101,23 @@ def export_event_schemas() -> None:
 
 
 async def embed_products_cmd(all_: bool) -> None:
-    from app.agent.embeddings import get_embedder
+    from app.agent.providers import get_embedder
     from app.agent.search import embed_products
 
     embedder = get_embedder()
     if embedder is None:
-        sys.exit("Embeddings are not available (EMBEDDING_PROVIDER=gemini needs GEMINI_API_KEY)")
+        sys.exit("Embeddings are not available with the current EMBEDDING_PROVIDER (missing API key?)")
     async with writer().session() as db, transaction(db):
         print(f"embedded {await embed_products(db, embedder, all_=all_)} products with {embedder.model}")
 
 
 async def ingest_knowledge_cmd(path: str | None, reindex: bool) -> None:
-    from app.agent.embeddings import get_embedder
+    from app.agent.providers import get_embedder
     from app.agent.rag import ingest_document
 
     embedder = get_embedder()
     if embedder is None:
-        sys.exit("Embeddings are not available (EMBEDDING_PROVIDER=gemini needs GEMINI_API_KEY)")
+        sys.exit("Embeddings are not available with the current EMBEDDING_PROVIDER (missing API key?)")
     folder = Path(path) if path else SEED_DIR / "knowledge"
     async with writer().session() as db, transaction(db):
         for f in sorted(folder.glob("*.md")) + sorted(folder.glob("*.txt")):

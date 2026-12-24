@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.agent.deps import get_embedding_client, get_llm, get_session_factory
+from app.agent.providers import resolve_llm
 from app.agent.runner import Runner, TurnResult, messages_today
 from app.core.config import get_settings
 from app.core.database import DBSessionDep, ReadDBSessionDep, transaction
@@ -79,11 +80,12 @@ async def _own_conversation(db, user, conversation_id: uuid.UUID) -> AssistantCo
 
 @router.get("/status")
 async def status(user: User, db: ReadDBSessionDep):
-    s = get_settings()
+    s, llm = get_settings(), resolve_llm()
     return ok(
         {
-            "enabled": s.assistant_configured,
-            "model": s.gemini_model if s.assistant_configured else None,
+            "enabled": llm.configured,
+            "provider": llm.provider,
+            "model": llm.model if llm.configured else None,
             "daily_limit": s.assistant_daily_message_limit,
             "used_today": await messages_today(db, user.id),
         }

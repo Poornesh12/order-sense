@@ -89,11 +89,19 @@ Tests at handoff: backend 134 passed, frontend 19 passed, ruff/eslint/prettier c
   keep the agent in the same backend (modular monolith), optionally a separate `assistant` container from
   the same image plus an import-linter boundary; MCP (spec 05) is the seam if the agent is ever split out.
 
+- Provider refactor (2026-12-24): `app/agent/llm.py` + `embeddings.py` were replaced by the
+  `app/agent/providers/` package. Strategy modules (`gemini.py`, `openai_compat.py`, `local.py`) are
+  selected by a lazy registry (`providers/__init__.py`) from presets (`providers/config.py`), and one
+  shared retry policy (`providers/retry.py`). Switching = `LLM_PROVIDER=...` in `.env`. Tests' fakes live
+  in `providers/fakes.py`. The refactor also fixed a bug where `/assistant/status` reported the Gemini
+  model while running on OpenRouter.
+
 ## 6. Key files for the agent
 - `backend/app/agent/runner.py`: turn loop, history trimming, parallel reads / sequential writes, busy
   lock, step limit, quota/upstream errors.
-- `backend/app/agent/llm.py`: `LLMClient` protocol, `GeminiLLMClient`, `OpenAICompatibleLLMClient`,
-  `ScriptedLLMClient` (tests), `make_llm_client()`.
+- `backend/app/agent/providers/`: `types.py` (LLMClient/EmbeddingClient protocols, messages, errors),
+  `config.py` (presets + resolution), `gemini.py`, `openai_compat.py`, `local.py`, `retry.py`,
+  `fakes.py` (ScriptedLLMClient, FakeEmbeddingClient), `__init__.py` (create_llm, get_embedder, describe).
 - `backend/app/agent/tools/`: 15 tools (`base.py` registry/validation/redaction; `action_tools.py`
   confirm tools only create pending actions).
 - `backend/app/services/assistant_actions.py`: confirm/reject (version check, expiry, claim, notes).

@@ -5,7 +5,7 @@ from alembic.script import ScriptDirectory
 from fastapi import APIRouter
 from sqlalchemy import text
 
-from app.core.config import get_settings
+from app.agent.providers import resolve_llm
 from app.core.database import ReadDBSessionDep
 from app.core.responses import ok
 from app.events.publisher import event_bus_reachable
@@ -39,6 +39,7 @@ async def ready(db: ReadDBSessionDep):
         checks["database"] = f"error: {type(exc).__name__}"
         checks.setdefault("migrations", "unknown")
     checks["event_bus"] = "ok" if await event_bus_reachable() else "unreachable"
-    checks["assistant"] = "configured" if get_settings().assistant_configured else "not_configured"
+    llm = resolve_llm()
+    checks["assistant"] = f"configured ({llm.provider}: {llm.model})" if llm.configured else "not_configured"
     healthy = checks["database"] == "ok" and checks["migrations"] == "ok"
     return ok({"ready": healthy, "checks": checks}, status_code=200 if healthy else 503)

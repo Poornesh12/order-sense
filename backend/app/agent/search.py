@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.embeddings import EmbeddingClient
+from app.agent.providers import EmbeddingClient
 from app.models import DeliveryLocation, MenuItem, Product
 
 VECTOR_WEIGHT, TRIGRAM_WEIGHT = 0.7, 0.3

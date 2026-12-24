@@ -10,7 +10,7 @@
 | Migrations | **Alembic** (async template) | All schema changes, including extensions and indexes, go through Alembic |
 | Auth | Email + password: bcrypt hashes, JWT access tokens (PyJWT), rotating refresh tokens in an httpOnly cookie | No external SSO |
 | Event bus | Amazon EventBridge via boto3; **LocalStack** locally | Transactional outbox + publisher worker. LocalStack is pinned to `4.14.0`, the last community image that runs without an auth token (newer images need `LOCALSTACK_AUTH_TOKEN`) |
-| AI | **OpenRouter** (OpenAI-compatible chat completions, free models with fallbacks) or Google **Gemini** (`google-genai`), chosen by `LLM_PROVIDER` | Wrapped behind our own `LLMClient` interface |
+| AI | Pluggable providers in `app/agent/providers/` (registry + presets): OpenRouter (default), Gemini, Ollama, Groq, OpenAI or any OpenAI-compatible endpoint, chosen by `LLM_PROVIDER` | Everything outside `providers/` depends only on `LLMClient` / `EmbeddingClient` |
 | Embeddings | Local **fastembed** `BAAI/bge-base-en-v1.5` (default) or `gemini-embedding-2`; 768 dimensions in pgvector | Embedding size is fixed by a migration; knowledge relevance cutoff is per model |
 | Frontend | React 19, Vite 8, TypeScript 6.0, MUI 9, Redux Toolkit 2, React Router 7, axios, SCSS modules | Runtime `/config.json`; Inter font |
 | Agent observability | OpenTelemetry (GenAI semantic conventions) → OTLP; optional local trace UI via the `observability` Compose profile; Prometheus metrics | Postgres stays the source of truth for turns |
@@ -21,7 +21,7 @@
 
 ## AI configuration
 
-- `GEMINI_API_KEY`: optional. Without it the app works fully, except the assistant (returns HTTP 503 `ASSISTANT_NOT_CONFIGURED`) and semantic search (falls back to trigram text search).
+- Provider keys (`OPENROUTER_API_KEY`, `GEMINI_API_KEY`, ...): optional. Without it the app works fully, except the assistant (returns HTTP 503 `ASSISTANT_NOT_CONFIGURED`) and semantic search (falls back to trigram text search).
 - `GEMINI_MODEL`: default `gemini-helium`, Google's recommended fast model for high-volume and agent/tool-use work. `GEMINI_EMBEDDING_MODEL`: default `gemini-embedding-2`.
 - Model IDs change often. **Check the current list at https://ai.google.dev/gemini-api/docs/models before implementing** and keep every ID in config, never hard-coded.
 - Use the SDK's Interactions API with `store=false`, so conversation history lives only in our Postgres, and send the history on each call. All SDK use stays inside `app/agent/llm.py` and `app/agent/embeddings.py`, so swapping the API style or provider touches only those files.

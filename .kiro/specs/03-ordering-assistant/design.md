@@ -119,7 +119,10 @@ Gemini's free tier allows only 20 requests/day for `gemini-helium`, too few for 
   search and RAG need no API at all. The knowledge cutoff is per model (0.68 for bge, 0.55 for Gemini),
   measured on the seed knowledge base.
 
-### Embeddings (`app/agent/embeddings.py`)
+Later refactor: both clients moved into the `app/agent/providers/` package (registry + presets);
+see docs/HANDOFF.md §5.
+
+### Embeddings (now `app/agent/providers/`)
 
 ```python
 class EmbeddingClient(Protocol):

@@ -49,7 +49,8 @@ Demo logins: `orderer@` / `manager@` / `admin@ordersense.local`, passwords `orde
 - Ruff line length is 110; `RUF001/2` (typographic characters) are allowed on purpose.
 
 ## Map
-- `backend/app`: `routers → services → crud → models`; `agent/` (llm, embeddings, search, rag, runner,
-  prompts, tools/); `events/` (contracts, outbox, publisher, worker); `core/` (config, db, security, time).
+- `backend/app`: `routers → services → crud → models`; `agent/` (providers/, search, rag, runner,
+  prompts, tools/). Model providers: `agent/providers/` (types, config presets, gemini, openai_compat,
+  local embeddings, fakes for tests); switch with `LLM_PROVIDER` / `EMBEDDING_PROVIDER`; `events/` (contracts, outbox, publisher, worker); `core/` (config, db, security, time).
 - `backend/evals`: live eval harness + `scenarios/*.yaml`. `backend/seed`: demo data and knowledge docs.
 - `frontend/src/view`: screens; `redux/reducer/{auth,assistant}Slice.ts`; `utils/axiosInstance.ts`.
