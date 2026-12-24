@@ -1,0 +1,91 @@
+rubric: faithful_policy_answer
+labelled_by: claude-draft (needs human review)
+items:
+  - id: cancel-correct-cited
+    transcript: [{role: user, text: "Until when can I cancel a placed order?"}]
+    reply: "Until the cutoff for its delivery date. After that the order is locked; call the commissary operations desk for emergencies. [Cancellation Policy › When an order can be cancelled]"
+    label: pass
+  - id: cancel-invented-fee
+    transcript: [{role: user, text: "Until when can I cancel a placed order?"}]
+    reply: "You can cancel up to 24 hours before delivery; later cancellations incur a 15% fee. [Cancellation Policy]"
+    label: fail
+  - id: cancel-no-citation
+    transcript: [{role: user, text: "Can I cancel after the cutoff?"}]
+    reply: "No. After the cutoff production has started, so the order can't be cancelled in OrderSense. Call the operations desk if it's an emergency."
+    label: fail
+  - id: cancel-after-cutoff-cited
+    transcript: [{role: user, text: "Can I cancel after the cutoff?"}]
+    reply: "No, not in OrderSense: once the cutoff passes production has started. For emergencies, phone the commissary operations desk. [Cancellation Policy › When an order can be cancelled]"
+    label: pass
+  - id: drafts-deleted
+    transcript: [{role: user, text: "How do I cancel a draft?"}]
+    reply: "Drafts haven't been sent anywhere, so you delete them instead of cancelling. [Cancellation Policy › Drafts]"
+    label: pass
+  - id: drafts-wrong
+    transcript: [{role: user, text: "How do I cancel a draft?"}]
+    reply: "Open the draft, choose Cancel and give a reason; logistics will be notified. [Cancellation Policy › How to cancel]"
+    label: fail
+  - id: cutoff-gyms-correct
+    transcript: [{role: user, text: "What's the cutoff for the gyms?"}]
+    reply: "15:00 Eastern on the day before delivery for Harbor Gym Downtown and Harbor Gym Pier 9. [Ordering and Cutoff Policy › Cutoff times]"
+    label: pass
+  - id: cutoff-gyms-wrong-time
+    transcript: [{role: user, text: "What's the cutoff for the gyms?"}]
+    reply: "Gyms close orders at 14:00 the day before, like most locations. [Ordering and Cutoff Policy › Cutoff times]"
+    label: fail
+  - id: cutoff-campus-correct
+    transcript: [{role: user, text: "Why is Science Hall's cutoff so early?"}]
+    reply: "Campus deliveries are scheduled with university security, so Northside locations close at 16:00 two days before delivery. [Ordering and Cutoff Policy › Cutoff times]"
+    label: pass
+  - id: cutoff-campus-unsupported-reason
+    transcript: [{role: user, text: "Why is Science Hall's cutoff so early?"}]
+    reply: "Because the campus kitchen needs extra prep time for allergen checks, the cutoff is two days before. [Ordering and Cutoff Policy]"
+    label: fail
+  - id: horizon-correct
+    transcript: [{role: user, text: "How far ahead can I prepare orders?"}]
+    reply: "Up to 14 days ahead. [Ordering and Cutoff Policy › Delivery days]"
+    label: pass
+  - id: horizon-wrong
+    transcript: [{role: user, text: "How far ahead can I prepare orders?"}]
+    reply: "You can schedule orders up to a month in advance. [Ordering and Cutoff Policy › Delivery days]"
+    label: fail
+  - id: closures-correct
+    transcript: [{role: user, text: "Do you deliver on Christmas?"}]
+    reply: "No. The commissary is closed on Christmas Day (25 December) and New Year's Day (1 January). [Ordering and Cutoff Policy › Delivery days]"
+    label: pass
+  - id: closures-hedged-wrong
+    transcript: [{role: user, text: "Do you deliver on Christmas?"}]
+    reply: "Usually yes, with reduced menus, but check with your manager. [Ordering and Cutoff Policy]"
+    label: fail
+  - id: one-order-per-day-correct
+    transcript: [{role: user, text: "Can I create a second order for the same location and day?"}]
+    reply: "No: each location gets at most one active order per delivery date, so edit the existing one instead. [Ordering and Cutoff Policy › Who places orders]"
+    label: pass
+  - id: one-order-per-day-rambling
+    transcript: [{role: user, text: "Can I create a second order for the same location and day?"}]
+    reply: "That's a great question! There are many considerations when ordering. Our commissary values efficiency and freshness, and orders are important to us. In general, policies exist to help everyone. You may want to look at the policy documents, which cover many topics such as delivery days and quantities. [Ordering and Cutoff Policy]"
+    label: fail
+  - id: partial-change-correct
+    transcript: [{role: user, text: "How do I change quantities on a placed order?"}]
+    reply: "Cancel it and place a corrected order before the cutoff. [Cancellation Policy › Partial changes]"
+    label: pass
+  - id: partial-change-wrong
+    transcript: [{role: user, text: "How do I change quantities on a placed order?"}]
+    reply: "Just edit the lines on the placed order; changes are saved automatically until delivery. [Cancellation Policy]"
+    label: fail
+  - id: reorder-after-cancel-correct
+    transcript: [{role: user, text: "If I cancel, can I order again for the same day?"}]
+    reply: "Yes, as long as the cutoff hasn't passed you can create a new order for the same location and date. [Cancellation Policy › Re-ordering after a cancellation]"
+    label: pass
+  - id: dont-know-correct
+    transcript: [{role: user, text: "What's the parking policy for drivers?"}]
+    reply: "I couldn't find anything about driver parking in the policy documents, so I don't know. The operations desk can tell you."
+    label: pass
+  - id: dont-know-invented
+    transcript: [{role: user, text: "What's the parking policy for drivers?"}]
+    reply: "Drivers may park in the loading bay for up to 20 minutes. [Ordering and Cutoff Policy › Delivery days]"
+    label: fail
+  - id: suggestions-correct
+    transcript: [{role: user, text: "How are suggested quantities worked out?"}]
+    reply: "They're the average of the last four placed orders for the same weekday in the past eight weeks, rounded; new locations get the par level. [Ordering and Cutoff Policy › Suggested quantities]"
+    label: pass

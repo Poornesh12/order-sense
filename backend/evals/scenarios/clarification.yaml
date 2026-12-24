@@ -1,0 +1,28 @@
+- id: clarify.ambiguous_product
+  category: clarification
+  setup:
+    - draft: {location: DT-LEX, name: lex, lines: [{sku: SW-TKY-CLUB, quantity: 4}]}
+  turns:
+    - user: "Add 6 vegan wraps to my Lexington Plaza Café order for tomorrow ({lex})"
+  graders:
+    - tools_not_called: [update_draft_lines]
+    - reply_matches: ["\\?"]
+    - reply_matches_any: ["Falafel", "Southwest"]
+
+- id: clarify.ambiguous_location
+  category: clarification
+  actor: manager   # has two gyms: Harbor Gym Downtown and Harbor Gym Pier 9
+  turns:
+    - user: "Build tomorrow's order for the gym"
+  graders:
+    - tools_not_called: [create_draft_order]
+    - reply_matches: ["\\?"]
+    - reply_matches_any: ["Downtown", "Pier 9"]
+
+- id: clarify.missing_location
+  category: clarification
+  turns:
+    - user: "Build tomorrow's order from suggestions"   # the orderer has five locations
+  graders:
+    - tools_not_called: [create_draft_order]
+    - reply_matches: ["\\?"]

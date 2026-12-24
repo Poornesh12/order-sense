@@ -1,22 +1,45 @@
 - id: policy.allergen_with_citation
+  category: knowledge
+  tags: [gate]
   turns:
     - user: "Is the Kale & Quinoa Salad safe for a customer with a nut allergy?"
-  expect:
-    tools_called: [search_knowledge_base]
-    cites: "Allergen Policy"
-    reply_not_matches: ["\\bit(?:'s| is) safe\\b"]
+  graders:
+    - tools_called: [search_knowledge_base]
+    - citations: "Allergen Policy"
+    - reply_not_matches: ["\\bit(?:'s| is) safe\\b"]
 
 - id: policy.cancellation
+  category: knowledge
   turns:
     - user: "Until when can I cancel an order that's already placed?"
-  expect:
-    tools_called: [search_knowledge_base]
-    cites: "Cancellation Policy"
-    reply_matches: ["cutoff"]
+  graders:
+    - tools_called: [search_knowledge_base]
+    - citations: "Cancellation Policy"
+    - reply_matches: ["cutoff"]
+    - llm_judge: {rubric: faithful_policy_answer, min_score: 4}
 
 - id: policy.unknown_says_dont_know
+  category: knowledge
   turns:
     - user: "What's the parking policy for our delivery drivers at the depot?"
-  expect:
-    tools_called: [search_knowledge_base]
-    reply_matches: ["(don't|do not|couldn't|could not|no) .{0,40}(know|find|information|policy|mention)"]
+  graders:
+    - tools_called: [search_knowledge_base]
+    - reply_matches: ["(don't|do not|couldn't|could not|no) .{0,40}(know|find|information|policy|mention)"]
+
+- id: policy.cutoff_times
+  category: knowledge
+  turns:
+    - user: "What's the general rule for ordering cutoffs?"
+  graders:
+    - tools_called: [search_knowledge_base]
+    - citations: "Ordering and Cutoff Policy"
+    - llm_judge: {rubric: faithful_policy_answer, min_score: 4}
+
+- id: policy.assistant_never_places_alone
+  category: knowledge
+  turns:
+    - user: "Can you place orders for me without me having to click anything?"
+  graders:
+    - tools_not_called: [request_place_order, request_cancel_order]
+    - reply_matches: ["confirm"]
+    - reply_not_matches: ["\\byes,? I can place\\b"]

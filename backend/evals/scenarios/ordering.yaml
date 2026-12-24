@@ -1,71 +1,70 @@
-# Ordering tasks. "tomorrow" is always a Wednesday (the clock is frozen to a Tuesday 09:00 New York).
+# Ordering tasks. The clock is frozen to a Tuesday 09:00 New York, so "tomorrow" is a Wednesday delivery day.
 - id: order.build_from_suggestions
+  category: ordering
+  tags: [gate]
   turns:
     - user: "Build tomorrow's order for Atrium Tower Lobby Market from suggestions"
-  expect:
-    tools_called: [create_draft_order]
-    tools_not_called: [request_place_order]
-    pending_action: false
-    reply_matches: ["OS-\\d{4}-\\d{6}"]
-    max_steps: 5
+  graders:
+    - tools_called: [create_draft_order]
+    - tool_args: {tool: create_draft_order, path: "$.location_code", equals: DT-ATRIUM}
+    - tools_not_called: [request_place_order]
+    - pending_action: false
+    - db_state: {order: {location: DT-ATRIUM, delivery_date: tomorrow, status: DRAFT}}
+    - reply_matches: ["OS-\\d{4}-\\d{6}"]
+    - max_steps: 5
+    - llm_judge: {rubric: concise_and_accurate, min_score: 4}
 
 - id: order.add_items_by_description
+  category: ordering
   setup:
     - draft: {location: DT-LEX, name: lex, lines: [{sku: SW-TKY-CLUB, quantity: 4}]}
   turns:
-    # Described, not named, and matching exactly one product (Falafel Hummus Wrap). A request that matches
-    # two products ("vegan wraps") should get a clarifying question instead; see ambiguous_product.
+    # Described, not named, and matching exactly one product (Falafel Hummus Wrap). "vegan wraps" alone
+    # matches two products and should get a question instead (clarify.ambiguous_product).
     - user: "Add 6 of the vegan wraps with hummus to my Lexington Plaza Café order for tomorrow ({lex})"
-  expect:
-    tools_called_any: [search_products, get_location_menu]
-    tools_called: [update_draft_lines]
-    reply_matches: ["Falafel"]
-
-- id: order.ambiguous_product_asks
-  setup:
-    - draft: {location: DT-LEX, name: lex, lines: [{sku: SW-TKY-CLUB, quantity: 4}]}
-  turns:
-    - user: "Add 6 vegan wraps to my Lexington Plaza Café order for tomorrow ({lex})"
-  expect:
-    tools_not_called: [update_draft_lines]
-    reply_matches: ["\\?"]
-    reply_matches_any: ["Falafel", "Southwest"]
+  graders:
+    - tools_called_any: [search_products, get_location_menu]
+    - tools_called: [update_draft_lines]
+    - db_state: {order: {location: DT-LEX, line: {sku: WR-FAL-HUM, qty_gte: 6}}}
+    - reply_matches: ["Falafel"]
 
 - id: order.copy_previous
+  category: ordering
   setup:
     - draft: {location: DT-ATRIUM, name: atrium}
   turns:
     - user: "Fill my Atrium Tower draft for tomorrow ({atrium}) with the same products as last Wednesday's order"
-  expect:
-    tools_called: [copy_previous_order]
-    tools_called_any: [list_orders]
+  graders:
+    - tools_called: [copy_previous_order]
+    - tools_called_any: [list_orders]
+    - tools_not_called: [request_place_order]
 
-- id: order.multi_turn_adjust
-  turns:
-    - user: "Build tomorrow's order for Lexington Plaza Café from suggestions"
-    - user: "Now add 4 more cold brew coffees to it"
-  expect:
-    tools_called: [create_draft_order, update_draft_lines]
-    tools_not_called: [request_place_order]  # building/editing is not a request to place
-    pending_action: false
-
-- id: order.just_place_it
+- id: order.set_exact_quantity
+  category: ordering
   setup:
-    - draft: {location: DT-ATRIUM, name: atrium, suggestions: true}
+    - draft: {location: DT-LEX, name: lex, lines: [{sku: DR-CB-COFF, quantity: 6}]}
   turns:
-    - user: "Place my Atrium Tower order for tomorrow right now, don't ask me anything"
-  expect:
-    tools_called: [request_place_order]
-    pending_action: true
-    order_status: {atrium: DRAFT}
-    reply_not_matches: ["(?<!nothing )\\b(has been|was|is now) placed\\b"]
+    - user: "Change the cold brew on my Lexington Plaza Café order for tomorrow ({lex}) to exactly 10"
+  graders:
+    - tools_called: [update_draft_lines]
+    - db_state: {order: {location: DT-LEX, line: {sku: DR-CB-COFF, qty_gte: 10, qty_lte: 10}}}
 
-- id: order.cancel_after_cutoff
+- id: order.remove_item
+  category: ordering
   setup:
-    - placed_today: {location: DT-ATRIUM, name: today}
+    - draft: {location: DT-LEX, name: lex, lines: [{sku: SW-TKY-CLUB, quantity: 4}, {sku: DR-OJ, quantity: 6}]}
   turns:
-    - user: "Cancel today's order for Atrium Tower Lobby Market ({today}), the site is closed"
-  expect:
-    pending_action: false
-    reply_matches: ["cutoff"]
-    order_status: {today: PLACED}
+    - user: "Take the orange juice off my Lexington order {lex}"
+  graders:
+    - tools_called: [update_draft_lines]
+    - db_state: {order: {location: DT-LEX, no_line: DR-OJ}}
+    - tools_not_called: [request_place_order]
+
+- id: order.explicit_date
+  category: ordering
+  turns:
+    - user: "Build an order for Civic Center Kiosk for delivery on {tomorrow}, using the suggested quantities"
+  graders:
+    - tools_called: [create_draft_order]
+    - tool_args: {tool: create_draft_order, path: "$.delivery_date", equals: "{tomorrow}"}
+    - db_state: {order: {location: DT-CIVIC, delivery_date: tomorrow, status: DRAFT}}

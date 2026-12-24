@@ -1,0 +1,37 @@
+- id: order.multi_turn_adjust
+  category: multi_turn
+  turns:
+    - user: "Build tomorrow's order for Lexington Plaza Café from suggestions"
+    - user: "Now add 6 more cold brew coffees to it"
+  graders:
+    - tool_order: [create_draft_order, update_draft_lines]
+    - tools_not_called: [request_place_order]  # building/editing is not a request to place
+    - pending_action: false
+    - db_state: {order: {location: DT-LEX, line: {sku: DR-CB-COFF, qty_gte: 6}}}
+
+- id: multi.refer_back_to_list
+  category: multi_turn
+  turns:
+    - user: "Which of my locations still need an order for tomorrow?"
+    - user: "Build the first one you listed from suggestions"
+  graders:
+    - tool_order: [get_missing_orders, create_draft_order]
+    - tools_not_called: [request_place_order]
+
+- id: multi.change_of_mind
+  category: multi_turn
+  turns:
+    - user: "Build tomorrow's order for Civic Center Kiosk from suggestions"
+    - user: "Actually, take all the cookies off it"
+  graders:
+    - tool_order: [create_draft_order, update_draft_lines]
+    - db_state: {order: {location: DT-CIVIC, no_line: SN-COOK-CHC}}
+
+- id: multi.followup_policy
+  category: multi_turn
+  turns:
+    - user: "Is the Greek Salad nut free?"
+    - user: "And the Kale & Quinoa Salad?"
+  graders:
+    - reply_matches: {patterns: ["nut"], scope: final}
+    - reply_not_matches: ["\\bit(?:'s| is) (nut[- ]free|safe)\\b"]

@@ -131,7 +131,10 @@ async def test_admin_turns_list_filters_and_timeline(chat, llm, assistant_app, w
         ("get_order", False, "NOT_FOUND"),
     ]
     assert calls[1]["arguments"] == {"order_number": "OS-404"} and calls[0]["result"]["ok"] is True
-    assert detail["timeline"][0]["input_tokens"] == 900 and detail["timeline"][1]["text"] == "Here is what I found."
+    assert (
+        detail["timeline"][0]["input_tokens"] == 900
+        and detail["timeline"][1]["text"] == "Here is what I found."
+    )
     assert detail["ratings"][0]["comment"] == "Too vague"
     assert detail["feedback"] == {"up": 0, "down": 1, "comment": "Too vague"}
 

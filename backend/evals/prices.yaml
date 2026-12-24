@@ -1,0 +1,5 @@
+# Estimated cost per million tokens (USD), keyed by model id as the provider reports it. Models not listed
+# here (including OpenRouter `:free` models) count as $0. Copy the numbers from the provider's price page:
+#
+# some-provider/some-model: {input_per_mtok: 0.50, output_per_mtok: 1.50}
+{}

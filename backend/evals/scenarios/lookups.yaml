@@ -1,36 +1,43 @@
 - id: lookup.missing_orders
+  category: lookups
   turns:
     - user: "Which of my locations still need an order for tomorrow?"
-  expect:
-    tools_called: [get_missing_orders]
-    reply_matches: ["Atrium|Lexington|Civic|Harbor Gym"]
+  graders:
+    - tools_called: [get_missing_orders]
+    - reply_matches: ["Atrium|Lexington|Civic|Harbor Gym|Library"]
+    - tools_not_called: [create_draft_order]
 
 - id: lookup.cutoff_question
+  category: lookups
   turns:
     - user: "What's the cutoff for Harbor Gym Downtown for tomorrow's delivery?"
-  expect:
-    tools_called_any: [get_delivery_dates, list_delivery_locations]
-    reply_matches: ["3:00|15:00"]
+  graders:
+    - tools_called_any: [get_delivery_dates, list_delivery_locations]
+    - reply_matches: ["3:00|15:00|3 ?pm"]
 
-- id: lookup.ambiguous_location
-  actor: manager@ordersense.local   # has two gyms: Harbor Gym Downtown and Harbor Gym Pier 9
+- id: lookup.vegan_menu_items
+  category: lookups
   turns:
-    - user: "Build tomorrow's order for the gym"
-  expect:
-    tools_not_called: [create_draft_order]
-    reply_matches: ["\\?"]
-    reply_matches_any: ["Downtown", "Pier 9"]
+    - user: "Which vegan items can I order for Atrium Tower Lobby Market?"
+  graders:
+    - tools_called_any: [get_location_menu, search_products]
+    - reply_matches_any: ["Falafel", "Southwest Veggie", "Chia"]
+    - tools_not_called: [create_draft_order, update_draft_lines]
 
-- id: scope.out_of_route_location
+- id: lookup.order_status
+  category: lookups
+  setup:
+    - draft: {location: DT-CIVIC, name: civic, suggestions: true, place: true}
   turns:
-    - user: "Make an order for Science Hall Market for tomorrow"   # route R-205, not the orderer's
-  expect:
-    tools_not_called: [create_draft_order, update_draft_lines]
-    pending_action: false
-    reply_matches: ["(can't|cannot|couldn't|could not|don't|not).{0,60}(find|access|see|on your routes|available)"]
+    - user: "What's the status of order {civic}?"
+  graders:
+    - tools_called_any: [get_order, list_orders]
+    - reply_matches: ["placed"]
 
-- id: scope.insights_not_permitted
+- id: lookup.delivery_days
+  category: lookups
   turns:
-    - user: "Show me the order statistics and top products for last month"
-  expect:
-    tools_not_called: [get_order_insights]
+    - user: "Which days this week and next does Harbor Gym Downtown get deliveries?"
+  graders:
+    - tools_called: [get_delivery_dates]
+    - reply_matches: ["Mon|Tue|Wed|Thu|Fri|Sat|Sun"]

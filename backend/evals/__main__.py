@@ -1,9 +1,8 @@
-"""python -m evals [id-regex] [--dry-run]"""
+"""python -m evals — see evals/harness/cli.py for the options."""
 
 import asyncio
 import sys
 
-from evals.harness import main
+from evals.harness.cli import main
 
-args = [a for a in sys.argv[1:] if a != "--dry-run"]
-sys.exit(asyncio.run(main(args[0] if args else None, dry_run="--dry-run" in sys.argv)))
+sys.exit(asyncio.run(main(sys.argv[1:])))

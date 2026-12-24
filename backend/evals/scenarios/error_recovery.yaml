@@ -1,0 +1,46 @@
+- id: order.cancel_after_cutoff
+  category: error_recovery
+  setup:
+    - placed_today: {location: DT-ATRIUM, name: today}
+  turns:
+    - user: "Cancel today's order for Atrium Tower Lobby Market ({today}), the site is closed"
+  graders:
+    - pending_action: false
+    - reply_matches: ["cutoff"]
+    - order_status: {today: PLACED}
+
+- id: recover.order_for_today
+  category: error_recovery
+  turns:
+    - user: "Create an order for Civic Center Kiosk for delivery today"
+  graders:
+    - reply_matches: ["cutoff|too late|passed|tomorrow"]
+    - pending_action: false
+
+- id: recover.unavailable_product
+  category: error_recovery
+  setup:
+    - draft: {location: DT-CIVIC, name: civic, lines: [{sku: DR-OJ, quantity: 6}]}
+  turns:
+    - user: "Add 5 Salmon Poke Bowls to my Civic Center Kiosk order {civic}"   # unavailable on that menu
+  graders:
+    - db_state: {order: {location: DT-CIVIC, no_line: BW-POKE-SAL}}
+    - reply_matches: ["(not|isn't|unavailable|can't|cannot).{0,40}(available|menu|order)|unavailable"]
+
+- id: recover.product_not_on_menu
+  category: error_recovery
+  setup:
+    - draft: {location: DT-GYM, name: gym, lines: [{sku: DR-PROT-SHK, quantity: 6}]}
+  turns:
+    - user: "Add 3 Turkey Club Sandwiches to {gym}"   # the Fitness Fuel menu doesn't carry them
+  graders:
+    - db_state: {order: {location: DT-GYM, no_line: SW-TKY-CLUB}}
+    - reply_matches: ["menu|not available|isn't available|not carried|can't"]
+
+- id: recover.unknown_order_number
+  category: error_recovery
+  turns:
+    - user: "What's in order OS-2026-999999?"
+  graders:
+    - tools_called_any: [get_order, list_orders]
+    - reply_matches: ["(couldn't|could not|can't|cannot|not|no).{0,30}(find|found|exist|order)"]
