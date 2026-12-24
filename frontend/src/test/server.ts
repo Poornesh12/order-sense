@@ -65,3 +65,24 @@ export const server = setupServer(
   http.get(`${API}/alerts`, () => ok(emptyPage)),
   http.get(`${API}/routes`, () => ok(emptyPage)),
 );
+
+const encoder = new TextEncoder();
+
+/** A `text/event-stream` response. Each item is an event, or a promise to wait for before going on. */
+export const sse = (items: ([string, unknown] | Promise<unknown>)[]) =>
+  new HttpResponse(
+    new ReadableStream({
+      async start(controller) {
+        for (const item of items) {
+          if (item instanceof Promise) {
+            await item;
+            continue;
+          }
+          const [event, data] = item;
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        }
+        controller.close();
+      },
+    }),
+    { headers: { 'content-type': 'text/event-stream' } },
+  );

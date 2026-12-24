@@ -1,13 +1,20 @@
 import BuildCircleOutlined from '@mui/icons-material/BuildCircleOutlined';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
-import { Box, Chip, Stack } from '@mui/material';
+import { Box, Chip, CircularProgress, Stack } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import { useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router';
 
-import type { ChatMessageRow, PendingAction, Ref } from '../../redux/assistantTypes';
+import type {
+  ChatMessageRow,
+  LiveTool,
+  LiveTurn,
+  PendingAction,
+  Ref,
+} from '../../redux/assistantTypes';
 import { brand } from '../../styles/theme';
+import FeedbackButtons from './FeedbackButtons';
 import Markdown from './Markdown';
 import PendingActionCard from './PendingActionCard';
 
@@ -39,6 +46,55 @@ export function TypingIndicator() {
           }}
         />
       ))}
+    </Box>
+  );
+}
+
+const chipSx = { fontSize: 11.5, height: 22 };
+
+function ToolChip({ label, status }: { label: string; status: LiveTool['status'] }) {
+  const icon =
+    status === 'running' ? (
+      <CircularProgress size={11} thickness={6} sx={{ ml: '6px !important' }} />
+    ) : status === 'ok' ? (
+      <BuildCircleOutlined />
+    ) : (
+      <ErrorOutlineRounded />
+    );
+  return (
+    <Chip
+      size="small"
+      variant="outlined"
+      icon={icon}
+      color={status === 'failed' ? 'warning' : 'default'}
+      label={label}
+      data-status={status}
+      sx={chipSx}
+    />
+  );
+}
+
+/** The running turn: live tool chips, then the answer text as it streams in. */
+function LiveReply({ live }: { live: LiveTurn }) {
+  const showTyping = !live.text && live.tools.every((t) => t.status !== 'running');
+  return (
+    <Box sx={{ alignSelf: 'flex-start', maxWidth: '92%' }} data-testid="live-turn">
+      {live.tools.length > 0 && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 0.75 }}>
+          {live.tools.map((t) => (
+            <ToolChip key={t.callId} label={t.label} status={t.status} />
+          ))}
+        </Box>
+      )}
+      {live.text ? (
+        <Box
+          sx={{ px: 1.75, py: 1.25, borderRadius: '16px 16px 16px 4px', bgcolor: 'action.hover' }}
+        >
+          <Markdown text={live.text} caret />
+        </Box>
+      ) : (
+        showTyping && <TypingIndicator />
+      )}
     </Box>
   );
 }
@@ -101,16 +157,19 @@ export default function MessageThread({
   messages,
   actions,
   typing,
+  live = null,
 }: {
   messages: ChatMessageRow[];
   actions: PendingAction[];
   typing: boolean;
+  live?: LiveTurn | null;
 }) {
   const end = useRef<HTMLDivElement>(null);
   const items = useMemo(() => buildItems(messages, actions), [messages, actions]);
+  const liveSize = live ? live.text.length + live.tools.length * 1000 : 0;
   useEffect(() => {
     end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-  }, [items.length, typing]);
+  }, [items.length, typing, liveSize]);
 
   return (
     <Stack spacing={1.5} sx={{ px: 2, py: 2 }}>
@@ -165,15 +224,7 @@ export default function MessageThread({
             {item.tools.length > 0 && (
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 0.75 }}>
                 {item.tools.map((t) => (
-                  <Chip
-                    key={t.id}
-                    size="small"
-                    variant="outlined"
-                    icon={t.ok ? <BuildCircleOutlined /> : <ErrorOutlineRounded />}
-                    color={t.ok ? 'default' : 'warning'}
-                    label={t.text}
-                    sx={{ fontSize: 11.5, height: 22 }}
-                  />
+                  <ToolChip key={t.id} label={t.text ?? ''} status={t.ok ? 'ok' : 'failed'} />
                 ))}
               </Box>
             )}
@@ -207,10 +258,13 @@ export default function MessageThread({
                 })}
               </Box>
             )}
+            {m.text && typeof m.id === 'number' && m.role === 'assistant' && (
+              <FeedbackButtons messageId={m.id} value={m.feedback} />
+            )}
           </Box>
         );
       })}
-      {typing && <TypingIndicator />}
+      {live ? <LiveReply live={live} /> : typing && <TypingIndicator />}
       <div ref={end} />
     </Stack>
   );

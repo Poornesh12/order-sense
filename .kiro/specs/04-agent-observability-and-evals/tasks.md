@@ -29,12 +29,12 @@ Make the spec 03 agent measurable: turn events and streaming → tracing → adm
   - [x] 2.5 Tests: event order, streamed == non-streamed persistence, disconnect, cancellation points
     - _Requirements: 9.1_
 
-- [ ] 3. Streaming UI
-  - [ ] 3.1 Fetch-stream parser, slice state (`streamingText`, `runningTools`), Stop button, live tool chips
+- [x] 3. Streaming UI
+  - [x] 3.1 Fetch-stream parser, slice state (`streamingText`, `runningTools`), Stop button, live tool chips
     - _Requirements: 1.8_
-  - [ ] 3.2 Feedback buttons + comment dialog
+  - [x] 3.2 Feedback buttons + comment dialog
     - _Requirements: 6.1, 6.2_
-  - [ ] 3.3 Frontend tests (stream rendering, stop, feedback)
+  - [x] 3.3 Frontend tests (stream rendering, stop, feedback)
 
 - [ ] 4. Tracing
   - [ ] 4.1 `agent/telemetry.py`: tracer setup (no-op without endpoint), span helpers, GenAI attributes, redaction, auto-instrumentation (FastAPI, SQLAlchemy, httpx, botocore)

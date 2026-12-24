@@ -1,12 +1,15 @@
-import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 import { urls } from '../../config/config';
 import { toApiError, type ApiError, type Envelope, type PageResult } from '../../utils/api';
+import { runningLabel } from '../../utils/assistantLabels';
 import api from '../../utils/axiosInstance';
+import { postStream, type SseEvent } from '../../utils/sse';
 import type {
   AssistantStatus,
   ChatMessageRow,
   ConversationSummary,
+  LiveTurn,
   PendingAction,
 } from '../assistantTypes';
 
@@ -18,6 +21,9 @@ export interface AssistantState {
   messages: ChatMessageRow[];
   actions: PendingAction[];
   sending: boolean;
+  /** Streamed preview of the running turn; null when no turn is running. */
+  live: LiveTurn | null;
+  stopping: boolean;
   loading: boolean;
   error: ApiError | null;
   lastFailedText: string | null;
@@ -33,6 +39,8 @@ const initialState: AssistantState = {
   messages: [],
   actions: [],
   sending: false,
+  live: null,
+  stopping: false,
   loading: false,
   error: null,
   lastFailedText: null,
@@ -76,6 +84,14 @@ interface TurnResponse {
   changed_orders: string[];
 }
 
+function isApiError(e: unknown): e is ApiError {
+  return typeof e === 'object' && e !== null && 'code' in e && 'status' in e;
+}
+
+/**
+ * Sends a message over the streaming endpoint. Progress events update `live` as they arrive; the
+ * `turn_finished` event carries the stored rows, which replace the preview.
+ */
 export const sendMessage = createAsyncThunk<
   TurnResponse & { conversationId: string },
   string,
@@ -86,8 +102,51 @@ export const sendMessage = createAsyncThunk<
     if (!id) {
       id = (await dispatch(newConversation()).unwrap()).id;
     }
-    const res = await api.post<Envelope<TurnResponse>>(urls.conversationMessages(id), { text });
-    return { ...res.data.result, conversationId: id };
+    const outcome: { finished?: TurnResponse; error?: ApiError } = {};
+    await postStream(urls.conversationStream(id), { text }, (e) => {
+      if (e.event === 'turn_finished') outcome.finished = e.data as TurnResponse;
+      else if (e.event === 'error') {
+        const d = e.data as { code: string; message: string; details?: Record<string, unknown> };
+        outcome.error = { status: 0, code: d.code, message: d.message, details: d.details ?? {} };
+      } else dispatch(streamEvent(e));
+    });
+    if (outcome.error) return rejectWithValue(outcome.error);
+    if (!outcome.finished) {
+      return rejectWithValue({
+        status: 0,
+        code: 'STREAM_INTERRUPTED',
+        message: 'The connection dropped before the answer finished.',
+        details: {},
+      });
+    }
+    return { ...outcome.finished, conversationId: id };
+  } catch (err) {
+    return rejectWithValue(isApiError(err) ? err : toApiError(err));
+  }
+});
+
+/** Ask the running turn to stop (it stops before its next step or write; a started write finishes). */
+export const stopTurn = createAsyncThunk<void, void, { state: { assistant: AssistantState } }>(
+  'assistant/stop',
+  async (_, { getState }) => {
+    const turnId = getState().assistant.live?.turnId;
+    if (!turnId) return;
+    try {
+      await api.post(urls.turnCancel(turnId));
+    } catch {
+      // TURN_NOT_RUNNING: it finished on its own meanwhile.
+    }
+  },
+);
+
+export const sendFeedback = createAsyncThunk<
+  { messageId: number; rating: 'up' | 'down' },
+  { messageId: number; rating: 'up' | 'down'; comment?: string },
+  { rejectValue: ApiError }
+>('assistant/feedback', async ({ messageId, rating, comment }, { rejectWithValue }) => {
+  try {
+    await api.post(urls.messageFeedback(messageId), { rating, comment: comment || null });
+    return { messageId, rating };
   } catch (err) {
     return rejectWithValue(toApiError(err));
   }
@@ -127,6 +186,47 @@ const slice = createSlice({
     clearError(state) {
       state.error = null;
     },
+    streamEvent(state, { payload: e }: PayloadAction<SseEvent>) {
+      const live = state.live;
+      if (!live) return;
+      const d = e.data as Record<string, unknown>;
+      switch (e.event) {
+        case 'turn_started': {
+          live.turnId = d.turn_id as string;
+          const stored = d.user_message as ChatMessageRow;
+          state.messages = state.messages.map((m) => (m.pending ? stored : m));
+          break;
+        }
+        case 'step_started':
+          live.step = d.step as number;
+          live.text = '';
+          break;
+        case 'text_delta':
+          live.text += d.text as string;
+          break;
+        case 'tool_call_started':
+          live.tools.push({
+            callId: d.call_id as string,
+            name: d.name as string,
+            label: runningLabel(d.name as string),
+            status: 'running',
+          });
+          break;
+        case 'tool_call_finished': {
+          const tool = live.tools.find((t) => t.callId === d.call_id);
+          if (tool) {
+            tool.status = d.ok ? 'ok' : 'failed';
+            tool.label = d.summary as string;
+          }
+          break;
+        }
+        case 'pending_action': {
+          const action = d.action as PendingAction;
+          state.actions = state.actions.filter((a) => a.id !== action.id).concat(action);
+          break;
+        }
+      }
+    },
   },
   extraReducers: (b) => {
     b.addCase(loadStatus.fulfilled, (s, { payload }) => {
@@ -162,6 +262,8 @@ const slice = createSlice({
       })
       .addCase(sendMessage.pending, (s, { meta }) => {
         s.sending = true;
+        s.stopping = false;
+        s.live = { turnId: null, step: 0, text: '', tools: [] };
         s.error = null;
         s.messages.push({
           id: `pending-${meta.requestId}`,
@@ -175,9 +277,14 @@ const slice = createSlice({
       })
       .addCase(sendMessage.fulfilled, (s, { payload }) => {
         s.sending = false;
+        s.live = null;
+        s.stopping = false;
         s.lastFailedText = null;
-        s.messages = s.messages.filter((m) => !m.pending).concat(payload.messages);
-        s.actions = s.actions.concat(payload.pending_actions);
+        s.messages = s.messages
+          .filter((m) => !m.pending && (!payload.turn_id || m.turn_id !== payload.turn_id))
+          .concat(payload.messages);
+        const fresh = new Set(payload.pending_actions.map((a) => a.id));
+        s.actions = s.actions.filter((a) => !fresh.has(a.id)).concat(payload.pending_actions);
         const t = Date.now();
         payload.changed_orders.forEach((n) => (s.changedOrders[n] = t));
         if (s.status) s.status.used_today += 1;
@@ -187,6 +294,8 @@ const slice = createSlice({
       })
       .addCase(sendMessage.rejected, (s, { payload, meta }) => {
         s.sending = false;
+        s.live = null;
+        s.stopping = false;
         s.error = payload ?? {
           status: 0,
           code: 'UNKNOWN',
@@ -197,6 +306,13 @@ const slice = createSlice({
         // Upstream errors keep the user message server-side; others don't. Keep it visible either way.
         s.messages = s.messages.map((m) => (m.pending ? { ...m, pending: false } : m));
       })
+      .addCase(stopTurn.pending, (s) => {
+        s.stopping = true;
+      })
+      .addCase(sendFeedback.fulfilled, (s, { payload }) => {
+        const m = s.messages.find((x) => x.id === payload.messageId);
+        if (m) m.feedback = payload.rating;
+      })
       .addCase(decideAction.fulfilled, (s, { payload }) => {
         s.actions = s.actions.map((a) => (a.id === payload.id ? payload : a));
         if (payload.status === 'CONFIRMED')
@@ -205,5 +321,5 @@ const slice = createSlice({
   },
 });
 
-export const { toggleAssistant, startNewChat, clearError } = slice.actions;
+export const { toggleAssistant, startNewChat, clearError, streamEvent } = slice.actions;
 export default slice.reducer;

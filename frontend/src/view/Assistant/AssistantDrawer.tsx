@@ -4,6 +4,7 @@ import AutoAwesomeRounded from '@mui/icons-material/AutoAwesomeRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
 import HistoryRounded from '@mui/icons-material/HistoryRounded';
+import StopRounded from '@mui/icons-material/StopRounded';
 import {
   Alert,
   Box,
@@ -29,6 +30,7 @@ import {
   openConversation,
   sendMessage,
   startNewChat,
+  stopTurn,
   toggleAssistant,
 } from '../../redux/reducer/assistantSlice';
 import { brand } from '../../styles/theme';
@@ -49,6 +51,8 @@ const ERRORS: Record<string, string> = {
   ASSISTANT_UPSTREAM_ERROR: 'The assistant service didn’t respond. Your message was saved.',
   ASSISTANT_QUOTA_EXHAUSTED:
     'The assistant’s model quota is used up for today. Please try again later.',
+  STREAM_INTERRUPTED:
+    'The connection dropped. The assistant keeps working; reopen this conversation in a moment to see its answer.',
   NETWORK_ERROR: 'Can’t reach the server.',
 };
 
@@ -231,7 +235,12 @@ export default function AssistantDrawer() {
           </Box>
         )}
         {enabled && !empty && (
-          <MessageThread messages={s.messages} actions={s.actions} typing={s.sending} />
+          <MessageThread
+            messages={s.messages}
+            actions={s.actions}
+            typing={s.sending}
+            live={s.live}
+          />
         )}
       </Box>
 
@@ -287,19 +296,42 @@ export default function AssistantDrawer() {
               inputProps={{ 'aria-label': 'Message the assistant' }}
               sx={{ fontSize: 14.5, py: 0.5 }}
             />
-            <IconButton
-              onClick={() => send()}
-              disabled={!text.trim() || s.sending}
-              aria-label="Send"
-              sx={{
-                bgcolor: 'primary.main',
-                color: 'primary.contrastText',
-                '&:hover': { bgcolor: 'primary.dark' },
-                '&.Mui-disabled': { bgcolor: 'action.disabledBackground' },
-              }}
-            >
-              <ArrowUpwardRounded fontSize="small" />
-            </IconButton>
+            {s.sending ? (
+              <Tooltip title={s.stopping ? 'Stopping…' : 'Stop'}>
+                <span>
+                  <IconButton
+                    onClick={() => dispatch(stopTurn())}
+                    disabled={s.stopping || !s.live?.turnId}
+                    aria-label="Stop"
+                    sx={{
+                      bgcolor: 'text.primary',
+                      color: 'background.paper',
+                      '&:hover': { bgcolor: 'text.secondary' },
+                      '&.Mui-disabled': {
+                        bgcolor: 'action.disabledBackground',
+                        color: 'action.disabled',
+                      },
+                    }}
+                  >
+                    <StopRounded fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            ) : (
+              <IconButton
+                onClick={() => send()}
+                disabled={!text.trim()}
+                aria-label="Send"
+                sx={{
+                  bgcolor: 'primary.main',
+                  color: 'primary.contrastText',
+                  '&:hover': { bgcolor: 'primary.dark' },
+                  '&.Mui-disabled': { bgcolor: 'action.disabledBackground' },
+                }}
+              >
+                <ArrowUpwardRounded fontSize="small" />
+              </IconButton>
+            )}
           </Box>
           <Typography sx={{ fontSize: 11, color: 'text.disabled', textAlign: 'center', mt: 0.75 }}>
             The assistant can make mistakes. It never places or cancels orders without your

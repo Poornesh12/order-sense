@@ -202,3 +202,9 @@ graders:
 - **Disconnect tests** drive the ASGI app directly (httpx's ASGI transport buffers whole responses).
   Because test sessions share one connection, concurrency tests pause the scripted model so the turn and
   the request never touch the database at the same time.
+- **Streaming UI:** `utils/sse.ts` posts with `fetch` and parses the event stream (refreshes the token
+  once on 401). The slice keeps a `live` preview (`turnId`, `step`, `text`, `tools`), which is replaced
+  by the stored rows from `turn_finished`. Text resets at each step start, so tool-step preambles show
+  only in the stored history. If the stream ends without `turn_finished` the UI shows
+  `STREAM_INTERRUPTED` (the turn keeps running server-side). The Stop button replaces Send while a turn
+  runs and is enabled once `turn_started` gives the turn id.

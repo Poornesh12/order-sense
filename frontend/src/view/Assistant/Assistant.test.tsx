@@ -5,7 +5,7 @@ import { http } from 'msw';
 import type { PendingAction } from '../../redux/assistantTypes';
 import { makeOrder, menu } from '../../test/orderFixtures';
 import { renderApp } from '../../test/renderApp';
-import { API, ok, orderer, server } from '../../test/server';
+import { API, ok, orderer, server, sse } from '../../test/server';
 
 const action: PendingAction = {
   id: 'a-1',
@@ -47,6 +47,17 @@ function enabled(extra: Parameters<typeof server.use> = []) {
   );
 }
 
+/** The streamed form of a finished turn: started, then finished with the stored rows. */
+function turnStream(result: { turn_id: string; messages: object[] } & Record<string, unknown>) {
+  return sse([
+    [
+      'turn_started',
+      { turn_id: result.turn_id, conversation_id: 'c-1', user_message: result.messages[0] },
+    ],
+    ['turn_finished', result],
+  ]);
+}
+
 async function openDrawer() {
   await userEvent.click(await screen.findByRole('button', { name: /^assistant$/i }));
 }
@@ -67,9 +78,9 @@ describe('assistant drawer', () => {
   it('sends a message and renders the reply, tool chips and references', async () => {
     let sent: unknown;
     enabled([
-      http.post(`${API}/assistant/conversations/c-1/messages`, async ({ request }) => {
+      http.post(`${API}/assistant/conversations/c-1/messages/stream`, async ({ request }) => {
         sent = await request.json();
-        return ok({
+        return turnStream({
           turn_id: 't-1',
           status: 'COMPLETED',
           messages: [
@@ -134,8 +145,8 @@ describe('assistant drawer', () => {
   it('renders a confirmation card and confirms it', async () => {
     let confirmed = false;
     enabled([
-      http.post(`${API}/assistant/conversations/c-1/messages`, () =>
-        ok({
+      http.post(`${API}/assistant/conversations/c-1/messages/stream`, () =>
+        turnStream({
           turn_id: 't-2',
           status: 'COMPLETED',
           messages: [
@@ -207,7 +218,7 @@ describe('assistant drawer', () => {
   it('shows a clear message at the daily limit', async () => {
     enabled([
       http.post(
-        `${API}/assistant/conversations/c-1/messages`,
+        `${API}/assistant/conversations/c-1/messages/stream`,
         () =>
           new Response(
             JSON.stringify({

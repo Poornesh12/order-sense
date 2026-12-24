@@ -23,6 +23,11 @@ export function registerAuthHooks(next: AuthHooks): void {
   hooks = next;
 }
 
+/** The current access token (for requests that can't go through axios, such as fetch streams). */
+export function currentAccessToken(): string | null {
+  return hooks.getToken();
+}
+
 const api = axios.create({ withCredentials: true, timeout: 30_000 });
 
 api.interceptors.request.use((config) => {

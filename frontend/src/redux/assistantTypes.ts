@@ -15,7 +15,24 @@ export interface ChatMessageRow {
   tool_name?: string;
   ok?: boolean;
   tool_calls?: string[];
+  feedback?: 'up' | 'down' | null;
   pending?: boolean; // optimistic, not yet saved
+}
+
+/** A tool call shown live while a streamed turn runs. */
+export interface LiveTool {
+  callId: string;
+  name: string;
+  label: string;
+  status: 'running' | 'ok' | 'failed';
+}
+
+/** The streamed preview of the running turn (replaced by the stored rows when it finishes). */
+export interface LiveTurn {
+  turnId: string | null;
+  step: number;
+  text: string;
+  tools: LiveTool[];
 }
 
 export interface ActionSummary {
