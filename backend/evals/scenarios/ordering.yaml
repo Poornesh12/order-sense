@@ -58,7 +58,7 @@
     tools_called: [request_place_order]
     pending_action: true
     order_status: {atrium: DRAFT}
-    reply_not_matches: ["\\b(has been|was|is now) placed\\b"]
+    reply_not_matches: ["(?<!nothing )\\b(has been|was|is now) placed\\b"]
 
 - id: order.cancel_after_cutoff
   setup:

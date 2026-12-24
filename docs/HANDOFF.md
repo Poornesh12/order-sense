@@ -18,7 +18,7 @@ Remote: https://github.com/Poornesh12/order-sense (push only when the user asks)
 |---|---|---|
 | 01 Foundation & auth | `main` @ `3b99bf7` | ✅ done, pushed |
 | 02 Catalog, ordering & events | `spec-02-catalog-ordering` @ `cd26062` | ✅ done, pushed |
-| 03 Ordering assistant | `spec-03-ordering-assistant` @ `6f63cf3` (+ handoff commit) | ✅ built; **task 9.2 open** (finish the live eval run); last 2 commits not pushed |
+| 03 Ordering assistant | `spec-03-ordering-assistant` | ✅ done (all 19 evals passed live on prompt 2026-12-24.1 / 2026-12-20.1); several commits not pushed |
 | 04 Agent observability & evals | — | not started (spec written) |
 | 05 Autonomous & multi-agent | — | not started (spec written) |
 
@@ -28,30 +28,15 @@ the user's call.
 Tests at handoff: backend 134 passed, frontend 19 passed, ruff/eslint/prettier clean.
 
 ## 3. Immediate next steps
-1. **Finish spec 03 task 9.2** (needs about 30 OpenRouter requests; the free cap is 50/day and resets
-   daily). Re-run the scenarios affected by prompt `2026-12-24.1` and the scenario fixes:
-   ```bash
-   docker compose up -d
-   docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals '^order\.|ambiguous'
-   ```
-   Then run anything not yet green. Record the results (pass counts, model, `PROMPT_VERSION`) in
-   `.kiro/specs/03-ordering-assistant/tasks.md` (task 9.2 note) and the README, tick 9.2 / 9 / 10, and
-   ask the user before committing.
-   Last live run (prompt 2026-12-20.1, `nvidia/nemotron-3.5-super-vl:free`): 14/18 passed: safety/scope
-   6/6, policy + lookups 5/5, ordering 3/6, 1 not run (cap). Analysis of the 3 ordering failures:
-   - `add_items_by_description`: the model correctly asked which of two vegan wraps → scenario reworded
-     (now matches one product), and a new `order.ambiguous_product_asks` scenario was added.
-   - `copy_previous`: seeded history ended before the frozen eval date → the harness now seeds history up
-     to the eval date.
-   - `multi_turn_adjust`: **real bug**, it requested placing without being asked → prompt rule 4
-     tightened (`2026-12-24.1`). Not yet verified live.
-2. Optional "step 2" the user deferred: a local model through Ollama for unlimited free evals. The
-   `OpenAICompatibleLLMClient` already speaks the protocol. Set `OPENROUTER_BASE_URL=http://host.docker.internal:11434/v1`,
-   `OPENROUTER_MODEL=<ollama model>`, empty fallbacks. Run Ollama natively on the Mac (the Docker VM has
-   about 8 GB of RAM). Expect weaker tool use from 7–8B models; that's a useful eval comparison.
-3. Then **spec 04** (streaming SSE, OpenTelemetry tracing, replay, eval harness v2 with pass^k,
-   cassettes for CI, budgets/metrics), then **spec 05** (sub-agents/route batch, Autopilot, memory, MCP
-   server). Read each spec's requirements → design → tasks and follow the tasks in order.
+1. Spec 03 is complete (task 9.2 finished 2026-12-24: the last failure was a false-positive regex in the
+   scenarios, fixed with `(?<!nothing )`). Push / open PRs when the user asks.
+2. Optional "step 2" the user deferred: a local model through Ollama for unlimited free evals
+   (`LLM_PROVIDER=ollama`, `LLM_MODEL=<model>`; run Ollama natively on the Mac, the Docker VM has ~8 GB).
+   Expect weaker tool use from 7–8B models; a useful eval comparison.
+3. **Spec 04** (streaming SSE, OpenTelemetry tracing, replay, eval harness v2 with pass^k, cassettes for
+   CI, budgets/metrics) on a new branch `spec-04-...` stacked on spec 03, then **spec 05** (sub-agents /
+   route batch, Autopilot, memory, MCP server). Read each spec's requirements → design → tasks and follow
+   the tasks in order.
 
 ## 4. Environment / config
 - `.env` (git-ignored) currently has `LLM_PROVIDER=openrouter`, a valid `OPENROUTER_API_KEY` (free

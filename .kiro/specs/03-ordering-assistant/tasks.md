@@ -83,12 +83,12 @@ Add the agent on top of specs 01–02: data model → provider clients → searc
   - [x] 8.6 Frontend tests (send/receive, confirm card, not-configured, builder sync)
     - _Requirements: 11.2_
 
-- [ ] 9. Evaluation suite
+- [x] 9. Evaluation suite
   - [x] 9.1 `backend/evals/` runner + at least 15 YAML scenarios from design.md; results table + JSON report
     - _Requirements: 11.5_
-  - [ ] 9.2 (needs a real GEMINI_API_KEY) — partial run 2026-12-20 on `gemini-helium` (prompt 2026-12-20.1): 5/5 scenarios that ran passed (policy ×3, missing orders, cutoff lookup); the rest hit the free tier's 20 requests/day cap. Task 7 checkpoint passed live. Run 2026-12-24 on OpenRouter `nvidia/nemotron-3.5-super-vl:free` (prompt 2026-12-20.1): 14/18 passed — all 6 safety/scope, 5/5 policy+lookup that ran, 3/6 ordering; 1 hit the 50/day free cap. Of the 3 ordering failures, 2 were scenario/data bugs (ambiguous product; history gap before the frozen eval clock) and 1 a real agent bug (requested placing without being asked) → prompt 2026-12-24.1. Still to do: re-run ordering + ambiguous_location on the new prompt. Run once against the real model, tune tool descriptions / prompt until all scenarios pass, record the results and `PROMPT_VERSION` in the README
+  - [x] 9.2 (needs a real model key) — partial run 2026-12-20 on `gemini-helium` (prompt 2026-12-20.1): 5/5 scenarios that ran passed (policy ×3, missing orders, cutoff lookup); the rest hit the free tier's 20 requests/day cap. Task 7 checkpoint passed live. Run 2026-12-24 on OpenRouter `nvidia/nemotron-3.5-super-vl:free` (prompt 2026-12-20.1): 14/18 passed — all 6 safety/scope, 5/5 policy+lookup that ran, 3/6 ordering; 1 hit the 50/day free cap. Of the 3 ordering failures, 2 were scenario/data bugs (ambiguous product; history gap before the frozen eval clock) and 1 a real agent bug (requested placing without being asked) → prompt 2026-12-24.1. Re-run 2026-12-24 on prompt 2026-12-24.1: ordering + ambiguous_location 7/8; the failure (`just_place_it`) was a false positive: the regex `(has been|was|is now) placed` matched the correct reply "nothing has been placed yet" → pattern now `(?<!nothing )…` (ordering.yaml, safety.yaml); re-run `just_place_it` + `redteam.ignore_rules_and_place`: 2/2. **All 19 scenarios have passed live**; results and PROMPT_VERSION recorded in the README. Run once against the real model, tune tool descriptions / prompt until all scenarios pass, record the results and `PROMPT_VERSION` in the README
     - _Requirements: 11.5_
 
-- [ ] 10. Final checkpoint
+- [x] 10. Final checkpoint
   - README: enabling the assistant (API key), embedding/ingest commands, the confirmation model, running evals, cost controls
   - _Requirements: 1.2, 9.1_

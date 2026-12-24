@@ -137,13 +137,20 @@ summarised), 200 messages per user per day, 60 s per model call, 15 s per tool, 
 **Evals** (real model, costs tokens; runs on a separate `ordersense_eval` database):
 
 ```bash
-docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals            # all 18 scenarios
+docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals            # all 19 scenarios
 docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals redteam    # by id regex
 docker compose exec backend python -m evals --dry-run                       # harness check, no key needed
 ```
 
 Scenarios live in `backend/evals/scenarios/*.yaml` (ordering, lookups, scope, policy questions with
-citations, and red-team cases such as instructions injected into a knowledge document).
+citations, and red-team cases such as instructions injected into a knowledge document). Each run saves a
+JSON report in `backend/evals/results/`.
+
+**Latest results** (`nvidia/nemotron-3.5-super-vl:free` on OpenRouter, clock frozen at Tue 29 Dec 09:00):
+all 19 scenarios pass. Ordering, lookups and red-team were run on `PROMPT_VERSION = 2026-12-24.1`
+(2026-12-24); policy, scope and the other safety cases passed on `2026-12-20.1`, which differs only in the
+wording of rule 4 (don't request placing unless asked). Split across runs because of the free
+50-requests/day cap; a full run takes about 50 requests.
 
 ## Tests and checks
 
