@@ -50,6 +50,7 @@ export const admin: Me = {
     'admin:users',
     'admin:knowledge',
     'admin:events',
+    'admin:assistant',
   ],
   routes: [],
 };

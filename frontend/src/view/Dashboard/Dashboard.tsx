@@ -17,6 +17,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   'admin:users': 'Manage users',
   'admin:knowledge': 'Knowledge base',
   'admin:events': 'Event monitoring',
+  'admin:assistant': 'Assistant turns',
 };
 
 function greeting(date: Date) {

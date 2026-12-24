@@ -134,6 +134,36 @@ Without a key everything else works; the assistant reports itself unavailable.
 **Cost controls:** at most 8 model calls per message, the last 30 messages of history (older tool results
 summarised), 200 messages per user per day, 60 s per model call, 15 s per tool, query-embedding cache.
 
+**Streaming and stopping:** the drawer uses `POST …/messages/stream` (server-sent events): tool chips move
+from running to done as tools finish, the answer appears as it is written, and **Stop** ends the turn
+before its next step or write (a started write always completes). If the tab closes mid-answer the turn
+still finishes and is saved. Each reply has thumbs up / down (with an optional comment).
+
+**Observability** (spec 04)
+- **Admin → Assistant turns** (`admin:assistant`): every turn with status, steps, tokens, time and
+  feedback; filters for thumbs-down, status, dates, token size and errors; a turn opens as a step-by-step
+  timeline with each tool call's arguments and the result the model saw. Rebuilt from Postgres, so it
+  works without any tracing backend.
+- **Traces:** start the optional Jaeger profile and point the backend at it:
+
+  ```bash
+  echo "OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318" >> .env
+  docker compose --profile observability up -d     # trace UI: http://localhost:16686
+  ```
+
+  One trace per request: `assistant.turn` → `gen_ai.chat` per step (model, tokens, finish reason) →
+  `tool.<name>` (outcome, error code) → embedding / vector search / SQL / HTTP spans. Prompt and response
+  content is added only when `ASSISTANT_TRACE_CONTENT=true` (default: on only when `APP_ENV=local`),
+  redacted like tool results. Without the endpoint, tracing is off.
+- **Metrics:** Prometheus text at `http://localhost:8080/metrics` (local network only): turns by status,
+  steps per turn, tool calls by tool and outcome, tool and model latency, tokens by direction and model,
+  confirmation cards by type and outcome, feedback by rating.
+- **Budgets:** a turn stops with `BUDGET_EXCEEDED` before a step that would pass
+  `ASSISTANT_TURN_TOKEN_BUDGET` (60,000 tokens); a user who passed `ASSISTANT_DAILY_TOKEN_LIMIT`
+  (1,000,000 a day) gets `429 ASSISTANT_DAILY_LIMIT`. `/assistant/status` shows today's usage.
+- **Versions:** every turn stores `PROMPT_VERSION`, `TOOLSET_VERSION` (hash of the tool names, descriptions
+  and schemas; see `backend/TOOLSET_CHANGELOG.md`) and the model.
+
 **Evals** (real model, costs tokens; runs on a separate `ordersense_eval` database):
 
 ```bash

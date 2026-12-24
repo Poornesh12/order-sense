@@ -1,3 +1,4 @@
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
 import AddCircleOutlineRounded from '@mui/icons-material/AddCircleOutlineRounded';
 import HubOutlined from '@mui/icons-material/HubOutlined';
@@ -49,6 +50,13 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/admin/knowledge',
     icon: <MenuBookOutlined />,
     permission: 'admin:knowledge',
+    section: 'Admin',
+  },
+  {
+    label: 'Assistant turns',
+    path: '/admin/assistant',
+    icon: <AutoAwesomeOutlined />,
+    permission: 'admin:assistant',
     section: 'Admin',
   },
 ];

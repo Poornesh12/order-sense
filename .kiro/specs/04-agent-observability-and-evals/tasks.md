@@ -36,22 +36,22 @@ Make the spec 03 agent measurable: turn events and streaming → tracing → adm
     - _Requirements: 6.1, 6.2_
   - [x] 3.3 Frontend tests (stream rendering, stop, feedback)
 
-- [ ] 4. Tracing
-  - [ ] 4.1 `agent/telemetry.py`: tracer setup (no-op without endpoint), span helpers, GenAI attributes, redaction, auto-instrumentation (FastAPI, SQLAlchemy, httpx, botocore)
+- [x] 4. Tracing
+  - [x] 4.1 `agent/telemetry.py`: tracer setup (no-op without endpoint), span helpers, GenAI attributes, redaction, auto-instrumentation (FastAPI, SQLAlchemy, httpx, botocore)
     - _Requirements: 2.1, 2.2, 2.3, 2.5_
-  - [ ] 4.2 Compose `observability` profile with a local OTLP trace UI; README section
+  - [x] 4.2 Compose `observability` profile with a local OTLP trace UI; README section
     - _Requirements: 2.4_
-  - [ ] 4.3 Admin turns API (list + timeline rebuilt from Postgres) and Admin → Assistant Turns screen with feedback filter
+  - [x] 4.3 Admin turns API (list + timeline rebuilt from Postgres) and Admin → Assistant Turns screen with feedback filter
     - _Requirements: 2.6, 2.7, 6.3_
-  - [ ] 4.4 Tests with in-memory exporter (shape, attributes, redaction)
+  - [x] 4.4 Tests with in-memory exporter (shape, attributes, redaction)
     - _Requirements: 9.1_
 
-- [ ] 5. Budgets and metrics
-  - [ ] 5.1 Turn token budget + daily token limit; status endpoint shows token usage
+- [x] 5. Budgets and metrics
+  - [x] 5.1 Turn token budget + daily token limit; status endpoint shows token usage
     - _Requirements: 7.1, 7.2, 7.3, 7.5_
-  - [ ] 5.2 `/metrics` with bounded labels
+  - [x] 5.2 `/metrics` with bounded labels
     - _Requirements: 7.4_
-  - [ ] 5.3 Tests
+  - [x] 5.3 Tests
     - _Requirements: 9.1_
 
 - [ ] 6. Checkpoint: start with `--profile observability`; send a message that searches products and creates a draft; see the live stream in the drawer, the trace (with DB spans) in the trace UI, and the same timeline in Admin → Assistant Turns.

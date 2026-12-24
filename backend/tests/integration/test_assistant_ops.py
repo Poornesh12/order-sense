@@ -124,15 +124,16 @@ async def test_admin_turns_list_filters_and_timeline(chat, llm, assistant_app, w
         "result"
     ]
     assert detail["user_message"] == "what's missing?" and detail["final_reply"] == "Here is what I found."
-    assert [s["step"] for s in detail["steps"]] == [1, 2]
-    calls = detail["steps"][0]["tool_calls"]
+    assert [s["step"] for s in detail["timeline"]] == [1, 2]
+    calls = detail["timeline"][0]["tool_calls"]
     assert [(c["name"], c["ok"], c["error_code"]) for c in calls] == [
         ("get_missing_orders", True, None),
         ("get_order", False, "NOT_FOUND"),
     ]
     assert calls[1]["arguments"] == {"order_number": "OS-404"} and calls[0]["result"]["ok"] is True
-    assert detail["steps"][0]["input_tokens"] == 900 and detail["steps"][1]["text"] == "Here is what I found."
-    assert detail["feedback"][0]["comment"] == "Too vague"
+    assert detail["timeline"][0]["input_tokens"] == 900 and detail["timeline"][1]["text"] == "Here is what I found."
+    assert detail["ratings"][0]["comment"] == "Too vague"
+    assert detail["feedback"] == {"up": 0, "down": 1, "comment": "Too vague"}
 
 
 async def test_admin_turns_need_permission(chat, assistant_app, world):

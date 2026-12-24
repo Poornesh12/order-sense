@@ -208,3 +208,24 @@ graders:
   only in the stored history. If the stream ends without `turn_finished` the UI shows
   `STREAM_INTERRUPTED` (the turn keeps running server-side). The Stop button replaces Send while a turn
   runs and is enabled once `turn_started` gives the turn id.
+- **Tracing:** attribute names live in `agent/telemetry.py`, pinned to
+  `opentelemetry-semantic-conventions 0.67b2` (`gen_ai.*`). Span names follow the tree above
+  (`assistant.turn`, `gen_ai.chat`, `tool.<name>`, `embedding.embed_query`, `db.vector_search`); "service
+  calls" are covered by the tool span plus SQLAlchemy auto-instrumentation rather than separate spans.
+  The trace UI is **Jaeger 2.14** (compose profile `observability`; set `OTEL_EXPORTER_OTLP_ENDPOINT`).
+  The worker sets up its own tracer provider (service `ordersense-worker`) but doesn't continue the
+  request's trace; outbox events carry the request id as `correlation_id`, and turn spans carry the same
+  `assistant.request_id`, which links the two. FastAPI per-chunk `send/receive` spans are excluded
+  (a streamed answer would otherwise create one span per delta).
+- **Admin turn detail:** the step list is returned as `timeline` (`steps` stays the step count) and the
+  individual ratings as `ratings` (`feedback` is the `{up, down, comment}` summary, as in the list).
+  The Admin screens are `/admin/assistant` and `/admin/assistant/:id`.
+- **Budget estimate:** before step N > 1 the runner stops if used tokens + the previous step's input
+  tokens (the next call re-sends at least that much) exceed the turn budget. The stop writes a closing
+  message ("I stopped because this request reached its size limit…").
+- **Metrics:** a dedicated `CollectorRegistry` (no default process metrics). `/metrics` answers only
+  private/loopback clients (404 otherwise). Pending actions count `created` plus each decision outcome.
+- **Checkpoint 6** was run in the cloud session without a model key: a local stand-in OpenAI-compatible
+  server streamed scripted answers through the real `openai_compat` client. The live stream in the
+  drawer, the Jaeger trace (HTTP → turn → steps → tools → SQL/HTTP spans) and the Admin timeline were
+  all checked in a browser. Repeat it with a real model when a key is available.

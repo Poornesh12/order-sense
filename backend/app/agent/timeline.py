@@ -158,9 +158,9 @@ def timeline(rec: TurnRecord) -> dict:
         "cancel_requested_at": t.cancel_requested_at,
         "user_message": rec.user_text,
         "final_reply": rec.final_reply,
-        "steps": steps,
+        "timeline": steps,
         "pending_actions": [action_out(a) for a in rec.actions],
-        "feedback": [
+        "ratings": [
             {
                 "message_id": f.message_id,
                 "rating": f.rating,
