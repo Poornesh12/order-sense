@@ -184,3 +184,21 @@ graders:
   tools offered to one user, so one version identifies the code. The snapshot test requires the current
   hash to be the newest entry in `backend/TOOLSET_CHANGELOG.md`.
 - `assistant_messages.duration_ms` already existed (spec 03); 0005 adds `step` and `started_at`.
+- **Stream chunks:** `LLMChunk = TextChunk | ToolCallChunk | StreamDone`. Instead of separate `Usage` and
+  `ProviderState` chunks, every stream ends with `StreamDone(response)`, the assembled `LLMResponse`
+  (usage, provider state, model). The runner persists that object either way, which is what makes
+  streamed and non-streamed rows identical. Gemini merges adjacent plain text parts and keeps thought
+  parts and signatures, so `provider_state` replays like a non-streamed turn. OpenAI-compatible streams
+  join tool-call fragments by index. A stream is retried only until the first text delta.
+- **Events carry a bit more than listed:** every event inside a step has `step`; `turn_started` carries
+  the stored user message; `tool_call_finished` has `name` and `error_code`; `turn_finished` also
+  carries the stored `messages` and `pending_actions` (the UI swaps its streamed preview for these rows
+  and needs their ids for feedback).
+- **Cancellation:** a cancelled turn stores a closing assistant message ("Stopped as you asked. Before
+  stopping I did: …"). Write/confirm tools skipped because of the cancel get a `CANCELLED` tool result,
+  so the stored history stays valid (every tool call has a result).
+- **Feedback endpoint** (`POST /assistant/messages/{id}/feedback`) was built with task 2; a thumbs-down
+  comment is kept, a thumbs-up clears it. `GET /conversations/{id}` returns each reply's `feedback`.
+- **Disconnect tests** drive the ASGI app directly (httpx's ASGI transport buffers whole responses).
+  Because test sessions share one connection, concurrency tests pause the scripted model so the turn and
+  the request never touch the database at the same time.

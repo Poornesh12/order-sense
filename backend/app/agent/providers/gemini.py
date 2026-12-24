@@ -2,18 +2,22 @@
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 
 from app.agent.providers.config import EmbeddingConfig, LLMConfig
-from app.agent.providers.retry import TransientError, with_retries
+from app.agent.providers.retry import TransientError, stream_with_retries, with_retries
 from app.agent.providers.types import (
     EMBEDDING_DIM,
     ChatMessage,
+    LLMChunk,
     LLMError,
     LLMQuotaError,
     LLMResponse,
     QueryCache,
+    StreamDone,
+    TextChunk,
     ToolCall,
+    ToolCallChunk,
     ToolDeclaration,
 )
 
@@ -129,6 +133,22 @@ class GeminiLLMClient:
 
     # -- call ------------------------------------------------------------------------------------
 
+    @staticmethod
+    def _classify(exc: Exception) -> Exception:
+        """Map an SDK error to TransientError (retry), LLMQuotaError or LLMError."""
+        from google.genai import errors
+
+        if isinstance(exc, TimeoutError | errors.ServerError):
+            return TransientError(str(exc))
+        if isinstance(exc, errors.ClientError):
+            if getattr(exc, "code", None) != 429:
+                return LLMError(f"Model request rejected: {exc}")
+            retry_after = _retry_after_seconds(exc)
+            if retry_after is not None and retry_after > 60:  # daily cap, not a burst limit
+                return LLMQuotaError("Model quota exhausted", retry_after)
+            return TransientError(str(exc))
+        return exc
+
     async def generate(
         self, system: str, messages: Sequence[ChatMessage], tools: Sequence[ToolDeclaration]
     ) -> LLMResponse:
@@ -144,18 +164,62 @@ class GeminiLLMClient:
                     ),
                     timeout=self.timeout_s,
                 )
-            except (TimeoutError, errors.ServerError) as exc:
-                raise TransientError(str(exc)) from exc
-            except errors.ClientError as exc:
-                if getattr(exc, "code", None) != 429:
-                    raise LLMError(f"Model request rejected: {exc}") from exc
-                retry_after = _retry_after_seconds(exc)
-                if retry_after is not None and retry_after > 60:  # daily cap, not a burst limit
-                    raise LLMQuotaError("Model quota exhausted", retry_after) from exc
-                raise TransientError(str(exc)) from exc
+            except (TimeoutError, errors.APIError) as exc:
+                raise self._classify(exc) from exc
             return self.from_response(response)
 
         return await with_retries(attempt, retries=self.retries)
+
+    async def stream(
+        self, system: str, messages: Sequence[ChatMessage], tools: Sequence[ToolDeclaration]
+    ) -> AsyncIterator[LLMChunk]:
+        contents, config = self.to_contents(messages), self.to_config(system, tools)
+        async for chunk in stream_with_retries(
+            lambda: self._stream_once(contents, config),
+            retries=self.retries,
+            is_visible=lambda c: isinstance(c, TextChunk),
+        ):
+            yield chunk
+
+    async def _stream_once(self, contents, config) -> AsyncIterator[LLMChunk]:
+        """generate_content_stream yields partial responses. Text parts are passed on as they arrive;
+        all parts (thought signatures included) are kept and assembled into one response at the end,
+        so the stored provider_state replays exactly like a non-streamed turn."""
+        from google.genai import errors
+
+        t = self.types
+        parts: list = []
+        usage = None
+        try:
+            async with asyncio.timeout(self.timeout_s):
+                async for piece in await self.client.aio.models.generate_content_stream(
+                    model=self.model, contents=contents, config=config
+                ):
+                    usage = piece.usage_metadata or usage
+                    candidate = (piece.candidates or [None])[0]
+                    for part in (candidate.content.parts if candidate and candidate.content else None) or []:
+                        plain = part.text and not part.thought and not part.thought_signature
+                        if plain and parts and parts[-1].text and not parts[-1].thought:
+                            if not parts[-1].thought_signature:
+                                parts[-1] = t.Part(text=parts[-1].text + part.text)
+                            else:
+                                parts.append(part)
+                        else:
+                            parts.append(part)
+                        if part.text and not part.thought:
+                            yield TextChunk(part.text)
+        except (TimeoutError, errors.APIError) as exc:
+            raise self._classify(exc) from exc
+        if not parts:
+            raise TransientError("empty response (no parts)")
+        response = self.from_response(
+            t.GenerateContentResponse(
+                candidates=[t.Candidate(content=t.Content(role="model", parts=parts))], usage_metadata=usage
+            )
+        )
+        for call in response.tool_calls:
+            yield ToolCallChunk(call)
+        yield StreamDone(response)
 
 
 class GeminiEmbeddingClient:

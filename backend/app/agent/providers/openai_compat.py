@@ -7,18 +7,22 @@ signatures).
 
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 
 import httpx
 
 from app.agent.providers.config import LLMConfig
-from app.agent.providers.retry import TransientError, with_retries
+from app.agent.providers.retry import TransientError, stream_with_retries, with_retries
 from app.agent.providers.types import (
     ChatMessage,
+    LLMChunk,
     LLMError,
     LLMQuotaError,
     LLMResponse,
+    StreamDone,
+    TextChunk,
     ToolCall,
+    ToolCallChunk,
     ToolDeclaration,
 )
 
@@ -143,6 +147,19 @@ class OpenAICompatibleLLMClient:
 
     # -- call ------------------------------------------------------------------------------------
 
+    @staticmethod
+    def _check(res: httpx.Response, text: str) -> None:
+        """Classify an HTTP error: quota (don't retry), transient (retry) or rejected."""
+        if res.status_code == 429:
+            wait = _reset_in_seconds(res)
+            if wait is not None and wait > 60:  # daily free-model cap, not a burst limit
+                raise LLMQuotaError("Model quota exhausted", int(wait))
+            raise TransientError(f"429 rate limited: {text[:200]}")
+        if res.status_code >= 500 or res.status_code in (408, 409):
+            raise TransientError(f"{res.status_code}: {text[:200]}")
+        if res.status_code >= 400:
+            raise LLMError(f"Model request rejected ({res.status_code}): {text[:300]}")
+
     async def generate(
         self, system: str, messages: Sequence[ChatMessage], tools: Sequence[ToolDeclaration]
     ) -> LLMResponse:
@@ -153,18 +170,88 @@ class OpenAICompatibleLLMClient:
                 res = await self.http.post("/chat/completions", json=body)
             except (httpx.TransportError, httpx.TimeoutException) as exc:
                 raise TransientError(f"{type(exc).__name__}: {exc}") from exc
-            if res.status_code == 429:
-                wait = _reset_in_seconds(res)
-                if wait is not None and wait > 60:  # daily free-model cap, not a burst limit
-                    raise LLMQuotaError("Model quota exhausted", int(wait))
-                raise TransientError(f"429 rate limited: {res.text[:200]}")
-            if res.status_code >= 500 or res.status_code in (408, 409):
-                raise TransientError(f"{res.status_code}: {res.text[:200]}")
-            if res.status_code >= 400:
-                raise LLMError(f"Model request rejected ({res.status_code}): {res.text[:300]}")
+            self._check(res, res.text)
             return self.from_response(res.json())
 
         return await with_retries(attempt, retries=self.retries)
+
+    async def stream(
+        self, system: str, messages: Sequence[ChatMessage], tools: Sequence[ToolDeclaration]
+    ) -> AsyncIterator[LLMChunk]:
+        body = {
+            **self.body(system, messages, tools),
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        async for chunk in stream_with_retries(
+            lambda: self._stream_once(body),
+            retries=self.retries,
+            is_visible=lambda c: isinstance(c, TextChunk),
+        ):
+            yield chunk
+
+    async def _stream_once(self, body: dict) -> AsyncIterator[LLMChunk]:
+        """Server-sent events: `data: {chunk}` lines, `: comments` (OpenRouter keep-alives), `data: [DONE]`.
+        Text deltas are yielded at once; tool-call fragments are joined by index and yielded at the end."""
+        texts: list[str] = []
+        calls: dict[int, dict] = {}
+        reasoning: list = []
+        usage: dict = {}
+        model = self.model
+        try:
+            async with self.http.stream("POST", "/chat/completions", json=body) as res:
+                if res.status_code >= 400:
+                    self._check(res, (await res.aread()).decode(errors="replace"))
+                async for line in res.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    data = json.loads(payload)
+                    if data.get("error"):
+                        raise TransientError(str(data["error"])[:300])
+                    model = data.get("model") or model
+                    usage = data.get("usage") or usage
+                    for choice in data.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        content = delta.get("content")
+                        if content:
+                            texts.append(content)
+                            yield TextChunk(content)
+                        reasoning.extend(delta.get("reasoning_details") or [])
+                        for tc in delta.get("tool_calls") or []:
+                            slot = calls.setdefault(tc.get("index", len(calls)), {"args": []})
+                            slot["id"] = tc.get("id") or slot.get("id")
+                            fn = tc.get("function") or {}
+                            slot["name"] = fn.get("name") or slot.get("name")
+                            slot["args"].append(fn.get("arguments") or "")
+        except (httpx.TransportError, httpx.TimeoutException) as exc:
+            raise TransientError(f"{type(exc).__name__}: {exc}") from exc
+        except json.JSONDecodeError as exc:
+            raise TransientError(f"bad stream chunk: {exc}") from exc
+        tool_calls = [
+            ToolCall(
+                id=slot.get("id") or f"call_{i}",
+                name=slot.get("name") or "",
+                arguments=self._parse_arguments("".join(slot["args"]) or "{}"),
+            )
+            for i, slot in sorted(calls.items())
+        ]
+        if not texts and not tool_calls:
+            raise TransientError("empty response (no content or tool calls)")
+        for call in tool_calls:
+            yield ToolCallChunk(call)
+        yield StreamDone(
+            LLMResponse(
+                text="".join(texts).strip() or None,
+                tool_calls=tool_calls,
+                provider_state={"reasoning_details": reasoning} if reasoning else None,
+                input_tokens=int(usage.get("prompt_tokens") or 0),
+                output_tokens=int(usage.get("completion_tokens") or 0),
+                model=model,
+            )
+        )
 
 
 def build_llm(config: LLMConfig) -> OpenAICompatibleLLMClient:

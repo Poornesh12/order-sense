@@ -1,7 +1,7 @@
 """Provider-neutral types. Everything outside `providers/` depends only on these."""
 
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -11,12 +11,16 @@ __all__ = [
     "EMBEDDING_DIM",
     "ChatMessage",
     "EmbeddingClient",
+    "LLMChunk",
     "LLMClient",
     "LLMError",
     "LLMQuotaError",
     "LLMResponse",
     "QueryCache",
+    "StreamDone",
+    "TextChunk",
     "ToolCall",
+    "ToolCallChunk",
     "ToolDeclaration",
 ]
 
@@ -61,12 +65,51 @@ class LLMResponse:
     model: str  # the model that actually answered (may be a fallback)
 
 
+@dataclass
+class TextChunk:
+    """A piece of the answer text, as it arrives."""
+
+    text: str
+
+
+@dataclass
+class ToolCallChunk:
+    """One tool call, emitted only once its arguments are complete (never act on partial arguments)."""
+
+    call: ToolCall
+
+
+@dataclass
+class StreamDone:
+    """Last chunk of every stream: the assembled response, identical to what generate() returns."""
+
+    response: LLMResponse
+
+
+LLMChunk = TextChunk | ToolCallChunk | StreamDone
+
+
 class LLMClient(Protocol):
     model: str
 
     async def generate(
         self, system: str, messages: Sequence[ChatMessage], tools: Sequence[ToolDeclaration]
     ) -> LLMResponse: ...
+
+    def stream(
+        self, system: str, messages: Sequence[ChatMessage], tools: Sequence[ToolDeclaration]
+    ) -> AsyncIterator[LLMChunk]:
+        """Text deltas and complete tool calls as they arrive, then StreamDone."""
+        ...
+
+
+async def chunks_from_response(response: LLMResponse) -> AsyncIterator[LLMChunk]:
+    """Stream adapter for clients that can only answer in one piece."""
+    if response.text:
+        yield TextChunk(response.text)
+    for call in response.tool_calls:
+        yield ToolCallChunk(call)
+    yield StreamDone(response)
 
 
 class LLMError(Exception):

@@ -163,12 +163,12 @@ async def execute(spec: ToolSpec, ctx: ToolContext, raw_args: dict) -> ToolOutco
         kind=spec.kind,
         outcome="ok" if result["ok"] else result["error"]["code"],
         duration_ms=duration,
-        args=_args_summary(raw_args),
+        args=args_summary(raw_args),
         turn_id=str(ctx.turn_id),
     )
     return ToolOutcome(result, refs, duration, changed)
 
 
-def _args_summary(args: dict | None) -> str:
+def args_summary(args: dict | None) -> str:
     text = ", ".join(f"{k}={v!r}" for k, v in (args or {}).items())
     return text[:200]

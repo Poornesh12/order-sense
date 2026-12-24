@@ -1,25 +1,38 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 
+from app.agent import tasks as agent_tasks
 from app.agent.deps import get_embedding_client, get_llm, get_session_factory
+from app.agent.events import QueueSink
 from app.agent.providers import resolve_llm
 from app.agent.runner import Runner, TurnResult, messages_today
+from app.agent.views import action_out, message_out
 from app.core.config import get_settings
 from app.core.database import DBSessionDep, ReadDBSessionDep, transaction
 from app.core.dependencies import RequirePermission
+from app.core.errors_assistant import TurnNotRunningError
 from app.core.exceptions import NotFoundError
 from app.core.responses import ok, paginated
 from app.core.time import now
-from app.models import AssistantConversation, AssistantMessage, AssistantPendingAction
+from app.models import (
+    AssistantConversation,
+    AssistantFeedback,
+    AssistantMessage,
+    AssistantPendingAction,
+    AssistantTurn,
+)
 from app.schemas.common import Page
 from app.services import assistant_actions
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 User = RequirePermission("assistant:use")
+KEEPALIVE_S = 15.0  # SSE comment interval (Req 1.7)
 
 
 def _configured(_llm=Depends(get_llm)) -> None:
@@ -33,38 +46,9 @@ class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
-def message_out(m: AssistantMessage) -> dict:
-    out = {
-        "id": m.id,
-        "turn_id": str(m.turn_id) if m.turn_id else None,
-        "role": m.role,
-        "text": m.text,
-        "created_at": m.created_at,
-        "refs": [{k: v for k, v in r.items()} for r in (m.refs or [])],
-    }
-    if m.role == "tool":
-        out["tool_name"] = m.tool_name
-        out["ok"] = bool(m.tool_result and m.tool_result.get("ok"))
-    if m.role == "assistant":
-        out["tool_calls"] = [c["name"] for c in (m.tool_calls or [])]
-        out["usage"] = {"input_tokens": m.input_tokens, "output_tokens": m.output_tokens}
-    return out
-
-
-def action_out(a: AssistantPendingAction) -> dict:
-    status = a.status
-    if status == "PENDING" and now() >= a.expires_at:
-        status = "EXPIRED"
-    return {
-        "id": str(a.id),
-        "action_type": a.action_type,
-        "status": status,
-        "summary": a.summary,
-        "expires_at": a.expires_at,
-        "result": a.result,
-        "created_at": a.created_at,
-        "order_id": str(a.order_id),
-    }
+class FeedbackIn(BaseModel):
+    rating: Literal["up", "down"]
+    comment: str | None = Field(default=None, max_length=2000)
 
 
 def conversation_out(c: AssistantConversation) -> dict:
@@ -128,10 +112,19 @@ async def get_conversation(conversation_id: uuid.UUID, user: User, db: ReadDBSes
         .where(AssistantPendingAction.conversation_id == conv.id)
         .order_by(AssistantPendingAction.created_at)
     )
+    ratings = dict(
+        (
+            await db.execute(
+                select(AssistantFeedback.message_id, AssistantFeedback.rating)
+                .join(AssistantMessage, AssistantMessage.id == AssistantFeedback.message_id)
+                .where(AssistantMessage.conversation_id == conv.id, AssistantFeedback.user_id == user.id)
+            )
+        ).all()
+    )
     return ok(
         {
             **conversation_out(conv),
-            "messages": [message_out(m) for m in messages],
+            "messages": [message_out(m, ratings.get(m.id)) for m in messages],
             "pending_actions": [action_out(a) for a in actions],
         }
     )
@@ -165,6 +158,76 @@ async def send_message(
             "changed_orders": result.changed_orders,
         }
     )
+
+
+@router.post("/conversations/{conversation_id}/messages/stream")
+async def stream_message(
+    conversation_id: uuid.UUID,
+    body: MessageIn,
+    user: User,
+    llm=Depends(get_llm),
+    embedder=Depends(get_embedding_client),
+    session_factory=Depends(get_session_factory),
+):
+    """Same turn as POST …/messages, as server-sent events (spec 04, Req 1).
+
+    Limits, busy and not-found errors are ordinary JSON errors because they are raised before the stream
+    opens. The turn then runs as a background task: if the client disconnects, the turn still finishes and
+    is stored."""
+    runner = Runner(session_factory, llm, embedder)
+    turn, user_msg = await runner.start(conversation_id, user, body.text)
+    sink = QueueSink()
+
+    async def work() -> None:
+        try:
+            await runner.execute(turn, user_msg, user, sink)
+        finally:
+            sink.close()
+
+    agent_tasks.spawn(work(), name=f"turn-{turn.id}")
+
+    async def events():
+        async for event in sink.events(KEEPALIVE_S):
+            yield ": ping\n\n" if event is None else event.sse()
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Turn-ID": str(turn.id)},
+    )
+
+
+@router.post("/turns/{turn_id}/cancel")
+async def cancel_turn(turn_id: uuid.UUID, user: User, db: DBSessionDep):
+    """Ask a running turn to stop. The runner stops before its next step or write tool."""
+    async with transaction(db):
+        turn = await db.get(AssistantTurn, turn_id, with_for_update=True)
+        if turn is None or turn.user_id != user.id:
+            raise NotFoundError("Turn not found")
+        if turn.status != "RUNNING":
+            raise TurnNotRunningError("That turn has already finished.", {"status": turn.status})
+        turn.cancel_requested_at = turn.cancel_requested_at or now()
+    return ok({"turn_id": str(turn_id), "cancel_requested": True})
+
+
+@router.post("/messages/{message_id}/feedback")
+async def give_feedback(message_id: int, body: FeedbackIn, user: User, db: DBSessionDep):
+    """Thumbs up/down on an assistant reply in the user's own conversation; the latest rating wins."""
+    async with transaction(db):
+        msg = await db.get(AssistantMessage, message_id)
+        conv = await db.get(AssistantConversation, msg.conversation_id) if msg else None
+        if msg is None or msg.role != "assistant" or conv is None or conv.user_id != user.id:
+            raise NotFoundError("Message not found")
+        comment = (body.comment or "").strip() or None if body.rating == "down" else None
+        await db.execute(
+            insert(AssistantFeedback)
+            .values(message_id=message_id, user_id=user.id, rating=body.rating, comment=comment)
+            .on_conflict_do_update(
+                index_elements=["message_id", "user_id"],
+                set_={"rating": body.rating, "comment": comment, "updated_at": func.now()},
+            )
+        )
+    return ok({"message_id": message_id, "rating": body.rating, "comment": comment})
 
 
 @router.post("/actions/{action_id}/confirm", dependencies=[Configured])

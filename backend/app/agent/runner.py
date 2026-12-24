@@ -2,6 +2,10 @@
 and the user's tools; run the tools it asks for; send the results back; repeat until it answers in text
 (at most ASSISTANT_MAX_STEPS model calls).
 
+While it runs, the loop reports TurnEvents to a sink (spec 04). Persistence never depends on the sink, so
+streamed and non-streamed turns store identical rows. Cancellation is cooperative: checked before every
+step and before every write/confirm tool, never in the middle of one.
+
 No database transaction is held while waiting for the model: every write is its own short transaction,
 and the busy lock is a RUNNING row in assistant_turns (unique per conversation)."""
 
@@ -19,8 +23,32 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import tools as tool_registry
+from app.agent.events import (
+    NULL_SINK,
+    EventSink,
+    PendingActionCreated,
+    StepStarted,
+    TextDelta,
+    ToolCallFinished,
+    ToolCallStarted,
+    TurnError,
+    TurnFinished,
+    TurnStarted,
+)
 from app.agent.prompts import PROMPT_VERSION, build_system_prompt
-from app.agent.providers import ChatMessage, EmbeddingClient, LLMClient, LLMError, LLMQuotaError, ToolCall
+from app.agent.providers import (
+    ChatMessage,
+    EmbeddingClient,
+    LLMClient,
+    LLMError,
+    LLMQuotaError,
+    LLMResponse,
+    StreamDone,
+    TextChunk,
+    ToolCall,
+    chunks_from_response,
+)
+from app.agent.views import action_out, message_out
 from app.core.config import get_settings
 from app.core.database import transaction
 from app.core.dependencies import CurrentUser
@@ -30,7 +58,7 @@ from app.core.errors_assistant import (
     AssistantUpstreamError,
     ConversationBusyError,
 )
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import AppError, NotFoundError
 from app.core.logging import request_id_var
 from app.core.time import business_tz, now
 from app.models import AssistantConversation, AssistantMessage, AssistantPendingAction, AssistantTurn
@@ -149,9 +177,11 @@ class Runner:
         async with self.session() as db, transaction(db):
             db.add_all(rows)
 
-    async def _start(
+    async def start(
         self, conversation_id: uuid.UUID, actor: CurrentUser, text: str
     ) -> tuple[AssistantTurn, AssistantMessage]:
+        """Checks limits, takes the conversation's busy lock (a RUNNING turn row) and stores the user
+        message. Raises the API errors (404, 409 busy, 429 limit) before anything is streamed."""
         async with self.session() as db, transaction(db):
             conv = await db.get(AssistantConversation, conversation_id, with_for_update=True)
             if conv is None or conv.user_id != actor.id or conv.deleted_at is not None:
@@ -208,34 +238,93 @@ class Runner:
             )
         return to_chat(list(reversed(rows)))
 
-    async def run(self, conversation_id: uuid.UUID, actor: CurrentUser, text: str) -> TurnResult:
-        turn, user_msg = await self._start(conversation_id, actor, text)
+    async def run(
+        self, conversation_id: uuid.UUID, actor: CurrentUser, text: str, sink: EventSink = NULL_SINK
+    ) -> TurnResult:
+        turn, user_msg = await self.start(conversation_id, actor, text)
+        return await self.execute(turn, user_msg, actor, sink)
+
+    async def execute(
+        self, turn: AssistantTurn, user_msg: AssistantMessage, actor: CurrentUser, sink: EventSink = NULL_SINK
+    ) -> TurnResult:
+        """Run a started turn to the end. Errors are reported to the sink, stored on the turn and raised."""
         result = TurnResult(turn.id, "RUNNING", [user_msg], [])
+        clock_start = time.perf_counter()
+        await sink.emit(TurnStarted(str(turn.id), str(turn.conversation_id), message_out(user_msg)))
         try:
-            await self._loop(turn, actor, result)
+            await self._loop(turn, actor, result, sink)
         except LLMQuotaError as exc:
-            result.status = "FAILED"
-            await self._finish(turn, result, error_code="ASSISTANT_QUOTA_EXHAUSTED")
             hours = round((exc.retry_after_s or 0) / 3600, 1)
-            raise AssistantQuotaExhaustedError(
+            error: AppError = AssistantQuotaExhaustedError(
                 "The assistant's model quota is used up for now. Your message was saved.",
                 {"retry_after_seconds": exc.retry_after_s, "retry_after_hours": hours},
-            ) from exc
+            )
+            await self._fail(turn, result, clock_start, sink, error)
+            raise error from exc
         except LLMError as exc:
-            result.status = "FAILED"
-            await self._finish(turn, result, error_code="ASSISTANT_UPSTREAM_ERROR")
-            raise AssistantUpstreamError(
+            error = AssistantUpstreamError(
                 "The assistant service is unavailable right now. Your message was saved; try again.",
                 {"turn_id": str(turn.id)},
-            ) from exc
-        except BaseException:
+            )
+            await self._fail(turn, result, clock_start, sink, error)
+            raise error from exc
+        except asyncio.CancelledError:  # process shutting down (drain timed out)
             result.status = "FAILED"
-            await self._finish(turn, result, error_code="INTERNAL_ERROR")
+            await self._finish(turn, result, clock_start, error_code="INTERRUPTED")
             raise
-        await self._finish(turn, result)
+        except BaseException:
+            internal = AppError("Something went wrong while answering. Your message was saved.")
+            internal.code = "INTERNAL_ERROR"
+            await self._fail(turn, result, clock_start, sink, internal)
+            raise
+        await self._finish(turn, result, clock_start)
+        await sink.emit(
+            TurnFinished(
+                turn_id=str(turn.id),
+                status=result.status,
+                usage={"input_tokens": result.input_tokens, "output_tokens": result.output_tokens},
+                changed_orders=result.changed_orders,
+                messages=[message_out(m) for m in result.messages],
+                pending_actions=[action_out(a) for a in result.pending_actions],
+            )
+        )
         return result
 
-    async def _loop(self, turn: AssistantTurn, actor: CurrentUser, result: TurnResult) -> None:
+    async def _fail(self, turn, result, clock_start, sink: EventSink, error: AppError) -> None:
+        result.status = "FAILED"
+        await self._finish(turn, result, clock_start, error_code=error.code)
+        await sink.emit(TurnError(error.code, error.message, error.details))
+
+    async def cancel_requested(self, turn_id: uuid.UUID) -> bool:
+        async with self.session() as db:
+            requested = await db.scalar(
+                select(AssistantTurn.cancel_requested_at).where(AssistantTurn.id == turn_id)
+            )
+        return requested is not None
+
+    async def _call_model(self, system, history, declarations, sink: EventSink, step: int) -> LLMResponse:
+        """Stream when the sink shows text as it arrives; otherwise one plain call."""
+        if not sink.wants_text:
+            return await self.llm.generate(system, history, declarations)
+        stream = getattr(self.llm, "stream", None)
+        chunks = (
+            stream(system, history, declarations)
+            if stream is not None
+            else chunks_from_response(await self.llm.generate(system, history, declarations))
+        )
+        final: LLMResponse | None = None
+        async for chunk in chunks:
+            if isinstance(chunk, TextChunk):
+                await sink.emit(TextDelta(step, chunk.text))
+            elif isinstance(chunk, StreamDone):
+                final = chunk.response
+        if final is None:
+            raise LLMError("The model stream ended without a response")
+        return final
+
+    async def _loop(
+        self, turn: AssistantTurn, actor: CurrentUser, result: TurnResult, sink: EventSink
+    ) -> None:
         tools = tool_registry.tools_for(actor)
         declarations = [t.declaration() for t in tools]
         by_name = {t.name: t for t in tools}
@@ -247,8 +336,12 @@ class Runner:
         done: list[str] = []
 
         for step in range(1, self.settings.assistant_max_steps + 1):
-            started = time.perf_counter()
-            response = await self.llm.generate(system, history, declarations)
+            if await self.cancel_requested(turn.id):
+                result.status = "CANCELLED"
+                break
+            await sink.emit(StepStarted(step))
+            started_at, started = now(), time.perf_counter()
+            response = await self._call_model(system, history, declarations, sink, step)
             turn.steps = step
             result.input_tokens += response.input_tokens
             result.output_tokens += response.output_tokens
@@ -266,6 +359,8 @@ class Runner:
                 prompt_version=PROMPT_VERSION,
                 input_tokens=response.input_tokens,
                 output_tokens=response.output_tokens,
+                step=step,
+                started_at=started_at,
                 duration_ms=int((time.perf_counter() - started) * 1000),
             )
             await self._save(msg)
@@ -282,7 +377,8 @@ class Runner:
                 result.status = "COMPLETED"
                 return
 
-            outcomes = await self._run_tools(response.tool_calls, by_name, ctx)
+            tools_started_at = now()
+            outcomes, cancelled = await self._run_tools(turn, response.tool_calls, by_name, ctx, sink, step)
             tool_msgs, refs = [], []
             for call, outcome in zip(response.tool_calls, outcomes, strict=True):
                 tool_msgs.append(
@@ -295,6 +391,8 @@ class Runner:
                         tool_result=outcome.result,
                         refs=outcome.refs or None,
                         text=activity_label(call.name, outcome.result),
+                        step=step,
+                        started_at=tools_started_at,
                         duration_ms=outcome.duration_ms,
                     )
                 )
@@ -304,34 +402,55 @@ class Runner:
                 if outcome.changed_order and outcome.changed_order not in result.changed_orders:
                     result.changed_orders.append(outcome.changed_order)
                 refs.extend(outcome.refs)
-                done.append(activity_label(call.name, outcome.result))
+                if outcome.result.get("error", {}).get("code") != "CANCELLED":
+                    done.append(activity_label(call.name, outcome.result))
             await self._save(*tool_msgs)
             result.messages.extend(tool_msgs)
-            msg.refs = None
-            await self._collect_actions(refs, result)
+            for action in await self._collect_actions(refs, result):
+                await sink.emit(PendingActionCreated(action_out(action)))
+            if cancelled:
+                result.status = "CANCELLED"
+                break
+        else:
+            result.status = "STEP_LIMIT"
 
-        # Step limit reached without a final answer.
-        result.status = "STEP_LIMIT"
         summary = "; ".join(dict.fromkeys(done)) or "nothing yet"
+        if result.status == "CANCELLED":
+            text = f"Stopped as you asked. Before stopping I did: {summary}."
+        else:
+            text = (
+                f"I couldn't finish that in one go. Here's what I did: {summary}. "
+                "Tell me how you'd like to continue."
+            )
         fallback = AssistantMessage(
             conversation_id=turn.conversation_id,
             turn_id=turn.id,
             role="assistant",
-            text=f"I couldn't finish that in one go. Here's what I did: {summary}. "
-            "Tell me how you'd like to continue.",
+            text=text,
             prompt_version=PROMPT_VERSION,
+            step=turn.steps or 0,
+            started_at=now(),
         )
         await self._save(fallback)
         result.messages.append(fallback)
 
-    async def _run_tools(self, calls: list[ToolCall], by_name: dict, ctx) -> list:
-        """Read tools run in parallel; write/confirm tools run one at a time, in the order requested."""
+    async def _run_tools(
+        self, turn: AssistantTurn, calls: list[ToolCall], by_name: dict, ctx, sink: EventSink, step: int
+    ) -> tuple[list, bool]:
+        """Read tools run in parallel; write/confirm tools run one at a time, in the order requested.
+
+        Before each write/confirm tool the cancel flag is checked; once cancelled, that tool and the ones
+        after it are answered with a CANCELLED result without running (a started write always finishes).
+        Returns the outcomes (one per call) and whether the turn was cancelled."""
         outcomes: list = [None] * len(calls)
 
         async def run_one(i: int, call: ToolCall):
             spec = by_name.get(call.name)
+            await sink.emit(
+                ToolCallStarted(step, call.id, call.name, tool_registry.args_summary(call.arguments))
+            )
             if spec is None:  # unknown or not permitted for this user
-                outcomes[i] = tool_registry.ToolOutcome(
+                outcome = tool_registry.ToolOutcome(
                     {
                         "ok": False,
                         "error": {
@@ -343,26 +462,58 @@ class Runner:
                     [],
                     0,
                 )
-                return
-            outcomes[i] = await tool_registry.execute(spec, ctx, call.arguments)
+            else:
+                outcome = await tool_registry.execute(spec, ctx, call.arguments)
+            outcomes[i] = outcome
+            ok = bool(outcome.result.get("ok"))
+            await sink.emit(
+                ToolCallFinished(
+                    step,
+                    call.id,
+                    call.name,
+                    ok,
+                    activity_label(call.name, outcome.result),
+                    outcome.duration_ms,
+                    None if ok else outcome.result.get("error", {}).get("code"),
+                )
+            )
 
         reads = [i for i, c in enumerate(calls) if by_name.get(c.name) and by_name[c.name].kind == "read"]
         await asyncio.gather(*(run_one(i, calls[i]) for i in reads))
+        cancelled = False
         for i, call in enumerate(calls):
-            if i not in reads:
-                await run_one(i, call)
-        return outcomes
+            if i in reads:
+                continue
+            spec = by_name.get(call.name)
+            if not cancelled and spec is not None and spec.kind != "read":
+                cancelled = await self.cancel_requested(turn.id)
+            if cancelled:
+                outcomes[i] = tool_registry.ToolOutcome(
+                    {
+                        "ok": False,
+                        "error": {"code": "CANCELLED", "message": "Stopped by the user", "details": {}},
+                    },
+                    [],
+                    0,
+                )
+                continue
+            await run_one(i, call)
+        return outcomes, cancelled
 
-    async def _collect_actions(self, refs: list[dict], result: TurnResult) -> None:
+    async def _collect_actions(self, refs: list[dict], result: TurnResult) -> list[AssistantPendingAction]:
         ids = [uuid.UUID(r["key"]) for r in refs if r.get("type") == "pending_action"]
         if not ids:
-            return
+            return []
         async with self.session() as db:
-            result.pending_actions.extend(
+            found = list(
                 await db.scalars(select(AssistantPendingAction).where(AssistantPendingAction.id.in_(ids)))
             )
+        result.pending_actions.extend(found)
+        return found
 
-    async def _finish(self, turn: AssistantTurn, result: TurnResult, error_code: str | None = None) -> None:
+    async def _finish(
+        self, turn: AssistantTurn, result: TurnResult, clock_start: float, error_code: str | None = None
+    ) -> None:
         try:
             async with self.session() as db, transaction(db):
                 await db.execute(
@@ -375,6 +526,7 @@ class Runner:
                         input_tokens=result.input_tokens,
                         output_tokens=result.output_tokens,
                         finished_at=now(),
+                        duration_ms=int((time.perf_counter() - clock_start) * 1000),
                     )
                 )
         except Exception:

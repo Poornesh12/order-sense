@@ -39,3 +39,7 @@ class FileTooLargeError(AppError):
 
 class AssistantQuotaExhaustedError(AppError):
     status_code, code = 429, "ASSISTANT_QUOTA_EXHAUSTED"
+
+
+class TurnNotRunningError(AppError):
+    status_code, code = 409, "TURN_NOT_RUNNING"

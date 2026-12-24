@@ -17,16 +17,16 @@ Make the spec 03 agent measurable: turn events and streaming → tracing → adm
   - [x] 1.2 `TOOLSET_VERSION` hash + snapshot test + `TOOLSET_CHANGELOG.md`
     - _Requirements: 8.1, 8.2_
 
-- [ ] 2. Turn events and streaming
-  - [ ] 2.1 `agent/events.py` (`TurnEvent` types, `EventSink`, `NullSink`, `QueueSink`); runner emits events at every point
+- [x] 2. Turn events and streaming
+  - [x] 2.1 `agent/events.py` (`TurnEvent` types, `EventSink`, `NullSink`, `QueueSink`); runner emits events at every point
     - _Requirements: 1.2, 1.4_
-  - [ ] 2.2 `LLMClient.stream()` for Gemini and `ScriptedLLMClient` (chunked script); runner uses streaming when a sink wants text deltas
+  - [x] 2.2 `LLMClient.stream()` for Gemini and `ScriptedLLMClient` (chunked script); runner uses streaming when a sink wants text deltas
     - _Requirements: 1.3_
-  - [ ] 2.3 SSE endpoint, background task registry, graceful drain, keep-alive, disconnect handling
+  - [x] 2.3 SSE endpoint, background task registry, graceful drain, keep-alive, disconnect handling
     - _Requirements: 1.1, 1.5, 1.7_
-  - [ ] 2.4 Cancellation endpoint + cooperative checks (before steps and write tools)
+  - [x] 2.4 Cancellation endpoint + cooperative checks (before steps and write tools)
     - _Requirements: 1.6_
-  - [ ] 2.5 Tests: event order, streamed == non-streamed persistence, disconnect, cancellation points
+  - [x] 2.5 Tests: event order, streamed == non-streamed persistence, disconnect, cancellation points
     - _Requirements: 9.1_
 
 - [ ] 3. Streaming UI

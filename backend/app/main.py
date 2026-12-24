@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.agent import tasks as agent_tasks
 from app.core.config import get_settings
 from app.core.database import close_db, init_db
 from app.core.exceptions import register_exception_handlers
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
     async def lifespan(_: FastAPI):
         init_db("ordersense-api")
         yield
+        await agent_tasks.drain(timeout_s=30)  # let streamed turns finish (graceful drain)
         await close_db()
 
     app = FastAPI(title="OrderSense API", version="0.1.0", lifespan=lifespan)
