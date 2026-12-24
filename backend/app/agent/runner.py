@@ -22,6 +22,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import telemetry
 from app.agent import tools as tool_registry
 from app.agent.events import (
     NULL_SINK,
@@ -49,6 +50,7 @@ from app.agent.providers import (
     chunks_from_response,
 )
 from app.agent.views import action_out, message_out
+from app.core import metrics
 from app.core.config import get_settings
 from app.core.database import transaction
 from app.core.dependencies import CurrentUser
@@ -77,6 +79,7 @@ class TurnResult:
     input_tokens: int = 0
     output_tokens: int = 0
     changed_orders: list[str] = field(default_factory=list)
+    error_code: str | None = None
 
 
 # ---------------------------------------------------------------- history
@@ -166,6 +169,19 @@ async def messages_today(db: AsyncSession, user_id: int) -> int:
     )
 
 
+async def tokens_today(db: AsyncSession, user_id: int) -> int:
+    """Model tokens (input + output) used by the user's turns today (business timezone)."""
+    day_start = now().astimezone(business_tz()).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(
+        await db.scalar(
+            select(
+                func.coalesce(func.sum(AssistantTurn.input_tokens + AssistantTurn.output_tokens), 0)
+            ).where(AssistantTurn.user_id == user_id, AssistantTurn.started_at >= day_start)
+        )
+        or 0
+    )
+
+
 class Runner:
     def __init__(self, session_factory: SessionFactory, llm: LLMClient, embedder: EmbeddingClient | None):
         self.session = session_factory
@@ -190,7 +206,12 @@ class Runner:
             if used >= self.settings.assistant_daily_message_limit:
                 raise AssistantDailyLimitError(
                     "You've reached today's assistant message limit.",
-                    {"limit": self.settings.assistant_daily_message_limit},
+                    {"limit": self.settings.assistant_daily_message_limit, "limit_type": "messages"},
+                )
+            if await tokens_today(db, actor.id) >= self.settings.assistant_daily_token_limit:
+                raise AssistantDailyLimitError(
+                    "You've reached today's assistant usage limit.",
+                    {"limit": self.settings.assistant_daily_token_limit, "limit_type": "tokens"},
                 )
             # Abandoned turns (crashed process) must not block the conversation forever.
             await db.execute(
@@ -249,6 +270,18 @@ class Runner:
     ) -> TurnResult:
         """Run a started turn to the end. Errors are reported to the sink, stored on the turn and raised."""
         result = TurnResult(turn.id, "RUNNING", [user_msg], [])
+        with telemetry.turn_span(turn, request_id_var.get()) as span:
+            try:
+                return await self._execute(turn, user_msg, actor, sink, result)
+            finally:
+                telemetry.finish_turn_span(
+                    span, result.status, result.input_tokens, result.output_tokens, result.error_code
+                )
+                metrics.turn_finished(result.status, turn.steps or 0)
+
+    async def _execute(
+        self, turn: AssistantTurn, user_msg: AssistantMessage, actor: CurrentUser, sink: EventSink, result
+    ) -> TurnResult:
         clock_start = time.perf_counter()
         await sink.emit(TurnStarted(str(turn.id), str(turn.conversation_id), message_out(user_msg)))
         try:
@@ -269,7 +302,7 @@ class Runner:
             await self._fail(turn, result, clock_start, sink, error)
             raise error from exc
         except asyncio.CancelledError:  # process shutting down (drain timed out)
-            result.status = "FAILED"
+            result.status, result.error_code = "FAILED", "INTERRUPTED"
             await self._finish(turn, result, clock_start, error_code="INTERRUPTED")
             raise
         except BaseException:
@@ -291,7 +324,7 @@ class Runner:
         return result
 
     async def _fail(self, turn, result, clock_start, sink: EventSink, error: AppError) -> None:
-        result.status = "FAILED"
+        result.status, result.error_code = "FAILED", error.code
         await self._finish(turn, result, clock_start, error_code=error.code)
         await sink.emit(TurnError(error.code, error.message, error.details))
 
@@ -303,6 +336,26 @@ class Runner:
         return requested is not None
 
     async def _call_model(self, system, history, declarations, sink: EventSink, step: int) -> LLMResponse:
+        with telemetry.model_span(self.llm.model, step, sink.wants_text) as span:
+            telemetry.set_content(span, telemetry.GEN_AI_SYSTEM_INSTRUCTIONS, system)
+            telemetry.set_content(span, telemetry.GEN_AI_INPUT_MESSAGES, telemetry.messages_content(history))
+            started = time.perf_counter()
+            response = await self._model_response(system, history, declarations, sink, step)
+            metrics.model_call(
+                response.model, time.perf_counter() - started, response.input_tokens, response.output_tokens
+            )
+            telemetry.finish_model_span(span, response)
+            telemetry.set_content(
+                span,
+                telemetry.GEN_AI_OUTPUT_MESSAGES,
+                {
+                    "text": response.text,
+                    "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in response.tool_calls],
+                },
+            )
+            return response
+
+    async def _model_response(self, system, history, declarations, sink: EventSink, step: int) -> LLMResponse:
         """Stream when the sink shows text as it arrives; otherwise one plain call."""
         if not sink.wants_text:
             return await self.llm.generate(system, history, declarations)
@@ -334,15 +387,22 @@ class Runner:
             self.session, actor, turn.conversation_id, turn.id, request_id_var.get(), self.embedder
         )
         done: list[str] = []
+        budget = self.settings.assistant_turn_token_budget
+        last_input = 0
 
         for step in range(1, self.settings.assistant_max_steps + 1):
             if await self.cancel_requested(turn.id):
                 result.status = "CANCELLED"
                 break
+            # The next call re-sends at least the last call's input, so stop if it would cross the budget.
+            if step > 1 and result.input_tokens + result.output_tokens + last_input > budget:
+                result.status = "BUDGET_EXCEEDED"
+                break
             await sink.emit(StepStarted(step))
             started_at, started = now(), time.perf_counter()
             response = await self._call_model(system, history, declarations, sink, step)
             turn.steps = step
+            last_input = response.input_tokens
             result.input_tokens += response.input_tokens
             result.output_tokens += response.output_tokens
             msg = AssistantMessage(
@@ -407,6 +467,7 @@ class Runner:
             await self._save(*tool_msgs)
             result.messages.extend(tool_msgs)
             for action in await self._collect_actions(refs, result):
+                metrics.PENDING_ACTIONS.labels(action.action_type, "created").inc()
                 await sink.emit(PendingActionCreated(action_out(action)))
             if cancelled:
                 result.status = "CANCELLED"
@@ -417,6 +478,11 @@ class Runner:
         summary = "; ".join(dict.fromkeys(done)) or "nothing yet"
         if result.status == "CANCELLED":
             text = f"Stopped as you asked. Before stopping I did: {summary}."
+        elif result.status == "BUDGET_EXCEEDED":
+            text = (
+                f"I stopped because this request reached its size limit. Here's what I did: {summary}. "
+                "Ask me to continue, or split the request into smaller steps."
+            )
         else:
             text = (
                 f"I couldn't finish that in one go. Here's what I did: {summary}. "
@@ -463,7 +529,12 @@ class Runner:
                     0,
                 )
             else:
-                outcome = await tool_registry.execute(spec, ctx, call.arguments)
+                with telemetry.tool_span(call.name, spec.kind, call.id, step) as span:
+                    telemetry.set_content(span, telemetry.GEN_AI_TOOL_ARGUMENTS, call.arguments)
+                    outcome = await tool_registry.execute(spec, ctx, call.arguments)
+                    telemetry.finish_tool_span(span, outcome.result)
+                    metrics.tool_call(call.name, outcome.result, outcome.duration_ms / 1000)
+                    telemetry.set_content(span, telemetry.GEN_AI_TOOL_RESULT, outcome.result)
             outcomes[i] = outcome
             ok = bool(outcome.result.get("ok"))
             await sink.emit(

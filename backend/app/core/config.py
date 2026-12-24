@@ -68,6 +68,12 @@ class Settings(BaseSettings):
     assistant_daily_message_limit: int = 200
     assistant_action_ttl_min: int = 15
     assistant_tool_timeout_s: float = 15.0
+    # Spec 04: token budgets, tracing and content capture.
+    assistant_turn_token_budget: int = 60_000
+    assistant_daily_token_limit: int = 1_000_000
+    assistant_trace_content: bool | None = None  # unset = on in APP_ENV=local only
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "ordersense-api"
     knowledge_min_similarity: float | None = None  # unset = the embedding preset's measured cutoff
 
     @model_validator(mode="after")

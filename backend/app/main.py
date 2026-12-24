@@ -4,12 +4,14 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent import tasks as agent_tasks
+from app.core import metrics
 from app.core.config import get_settings
 from app.core.database import close_db, init_db
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import RequestContextMiddleware
 from app.routers import (
+    admin_assistant,
     admin_events,
     admin_knowledge,
     admin_users,
@@ -38,6 +40,11 @@ def create_app() -> FastAPI:
         await close_db()
 
     app = FastAPI(title="OrderSense API", version="0.1.0", lifespan=lifespan)
+    if settings.otel_exporter_otlp_endpoint:
+        from app.agent import telemetry
+        from app.core.database import writer
+
+        telemetry.setup_tracing(settings.otel_service_name, app=app, engine=writer().engine)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -62,9 +69,11 @@ def create_app() -> FastAPI:
         admin_users,
         admin_events,
         admin_knowledge,
+        admin_assistant,
     ):
         api.include_router(module.router)
     app.include_router(api)
+    app.include_router(metrics.router)
     return app
 
 

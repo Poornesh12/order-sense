@@ -78,6 +78,17 @@ services:
     depends_on:
       - backend
 
+  # Optional local trace UI: docker compose --profile observability up -d, then open http://localhost:16686
+  # and set OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 in .env (backend and worker export over OTLP).
+  jaeger:
+    image: jaegertracing/jaeger:2.14.0
+    profiles: ["observability"]
+    ports:
+      - "16686:16686"   # UI
+      - "4318:4318"     # OTLP/HTTP
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
 volumes:
   pgdata:
   models:

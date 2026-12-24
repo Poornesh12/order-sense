@@ -126,4 +126,9 @@ async def run() -> None:
 
 if __name__ == "__main__":
     setup_logging(get_settings().log_level)
+    if get_settings().otel_exporter_otlp_endpoint:
+        from app.agent import telemetry
+        from app.core.database import writer
+
+        telemetry.setup_tracing("ordersense-worker", engine=writer().engine)
     asyncio.run(run())

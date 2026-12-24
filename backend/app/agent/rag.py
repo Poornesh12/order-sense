@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import telemetry
 from app.agent.providers import EmbeddingClient, resolve_embeddings
 from app.models import KnowledgeChunk, KnowledgeDocument
 
@@ -143,16 +144,18 @@ class KnowledgeHit:
 async def search_knowledge(
     db: AsyncSession, embedder: EmbeddingClient, query: str, limit: int = 5
 ) -> list[KnowledgeHit]:
-    qvec = await embedder.embed_query(query)
+    with telemetry.embedding_span(embedder.model, telemetry.query_cache_hit(embedder, query)):
+        qvec = await embedder.embed_query(query)
     distance = KnowledgeChunk.embedding.cosine_distance(qvec)
-    rows = (
-        await db.execute(
-            select(KnowledgeChunk, KnowledgeDocument.title, (1 - distance).label("sim"))
-            .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
-            .order_by(distance)
-            .limit(limit)
-        )
-    ).all()
+    with telemetry.vector_search_span("knowledge_chunks", limit):
+        rows = (
+            await db.execute(
+                select(KnowledgeChunk, KnowledgeDocument.title, (1 - distance).label("sim"))
+                .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+                .order_by(distance)
+                .limit(limit)
+            )
+        ).all()
     floor = resolve_embeddings().min_similarity
     return [
         KnowledgeHit(title, chunk.heading_path, chunk.content, round(float(sim), 3))

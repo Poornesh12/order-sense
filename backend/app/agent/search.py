@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import telemetry
 from app.agent.providers import EmbeddingClient
 from app.models import DeliveryLocation, MenuItem, Product
 
@@ -47,14 +48,16 @@ async def search_products(
         await db.scalar(select(func.count()).where(Product.embedding.is_not(None)))
     )
     if has_vectors:
-        qvec = await embedder.embed_query(query)
+        with telemetry.embedding_span(embedder.model, telemetry.query_cache_hit(embedder, query)):
+            qvec = await embedder.embed_query(query)
         distance = Product.embedding.cosine_distance(qvec)
         trgm = func.similarity(Product.name, query)
         stmt = select(Product, (1 - distance).label("vec"), trgm.label("trgm")).where(
             Product.is_active, Product.embedding.is_not(None)
         )
         stmt = _menu_join(stmt, location).order_by(distance).limit(CANDIDATES)
-        rows = (await db.execute(stmt)).all()
+        with telemetry.vector_search_span("products", CANDIDATES):
+            rows = (await db.execute(stmt)).all()
         hits = [
             ProductHit(r.Product, r.unit_price, VECTOR_WEIGHT * float(r.vec) + TRIGRAM_WEIGHT * float(r.trgm))
             for r in rows

@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import metrics
 from app.core.config import get_settings
 from app.core.database import transaction
 from app.core.dependencies import CurrentUser
@@ -122,6 +123,8 @@ async def confirm(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) ->
             )
         else:
             action.decided_at = now()  # claimed
+    if expired or stale:
+        metrics.PENDING_ACTIONS.labels(action.action_type, action.status).inc()
     if expired:
         raise ActionExpiredError("This confirmation has expired. Ask the assistant to prepare it again.")
     if stale:
@@ -146,6 +149,7 @@ async def confirm(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) ->
             action.status = "FAILED"
             action.result = {"code": exc.code, "message": exc.message}
             await _note(db, action.conversation_id, f"Confirming {number} failed: {exc.message}")
+        metrics.PENDING_ACTIONS.labels(action.action_type, "FAILED").inc()
         raise
 
     # 3) Record the outcome in the conversation (the model sees it as context next turn).
@@ -154,6 +158,7 @@ async def confirm(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) ->
         action.status = "CONFIRMED"
         action.result = {"order_number": number, "status": order.status}
         await _note(db, action.conversation_id, message)
+    metrics.PENDING_ACTIONS.labels(action.action_type, "CONFIRMED").inc()
     return action
 
 
@@ -165,4 +170,5 @@ async def reject(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) -> 
         await _note(
             db, action.conversation_id, f"You rejected {verb} order {action.summary['order_number']}."
         )
+    metrics.PENDING_ACTIONS.labels(action.action_type, "REJECTED").inc()
     return action

@@ -11,8 +11,9 @@ from app.agent import tasks as agent_tasks
 from app.agent.deps import get_embedding_client, get_llm, get_session_factory
 from app.agent.events import QueueSink
 from app.agent.providers import resolve_llm
-from app.agent.runner import Runner, TurnResult, messages_today
+from app.agent.runner import Runner, TurnResult, messages_today, tokens_today
 from app.agent.views import action_out, message_out
+from app.core import metrics
 from app.core.config import get_settings
 from app.core.database import DBSessionDep, ReadDBSessionDep, transaction
 from app.core.dependencies import RequirePermission
@@ -72,6 +73,9 @@ async def status(user: User, db: ReadDBSessionDep):
             "model": llm.model if llm.configured else None,
             "daily_limit": s.assistant_daily_message_limit,
             "used_today": await messages_today(db, user.id),
+            "daily_token_limit": s.assistant_daily_token_limit,
+            "tokens_today": await tokens_today(db, user.id),
+            "turn_token_budget": s.assistant_turn_token_budget,
         }
     )
 
@@ -227,6 +231,7 @@ async def give_feedback(message_id: int, body: FeedbackIn, user: User, db: DBSes
                 set_={"rating": body.rating, "comment": comment, "updated_at": func.now()},
             )
         )
+    metrics.FEEDBACK.labels(body.rating).inc()
     return ok({"message_id": message_id, "rating": body.rating, "comment": comment})
 
 
