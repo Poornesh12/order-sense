@@ -158,14 +158,16 @@ def _history_lines(location: DeliveryLocation, menu: list[rules.MenuEntry], d: d
     return lines
 
 
-async def seed_history(db: AsyncSession) -> int:
-    """PLACED orders for the past 8 weeks on every delivery day (skips dates that already have one)."""
+async def seed_history(db: AsyncSession, end: date | None = None) -> int:
+    """PLACED orders for the 8 weeks before `end` (default today) on every delivery day.
+
+    Skips dates that already have an order."""
     creator = await db.scalar(
         select(User).join(User.role).where(func.lower(User.email) == "admin@ordersense.local")
     )
     if creator is None:
         return 0
-    tz, end = business_tz(), today()
+    tz, end = business_tz(), end or today()
     start = end - timedelta(weeks=HISTORY_WEEKS)
     existing = {
         (o.delivery_location_id, o.delivery_date)

@@ -154,7 +154,7 @@ async def search_knowledge(
             .limit(limit)
         )
     ).all()
-    floor = get_settings().knowledge_min_similarity
+    floor = get_settings().knowledge_threshold
     return [
         KnowledgeHit(title, chunk.heading_path, chunk.content, round(float(sim), 3))
         for chunk, title, sim in rows

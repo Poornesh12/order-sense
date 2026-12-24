@@ -255,3 +255,151 @@ async def test_daily_quota_429_is_not_retried():
     with pytest.raises(LLMQuotaError) as exc:
         await c.generate("s", [ChatMessage("user", text="hi")], [])
     assert exc.value.retry_after_s == 82040 and calls["n"] == 1
+
+
+# ---------------------------------------------------------------- OpenAI-compatible client (OpenRouter)
+
+
+def _router(handler):
+    import httpx
+
+    from app.agent.llm import OpenAICompatibleLLMClient
+
+    return OpenAICompatibleLLMClient(
+        api_key="test-key",
+        model="z-ai/glm-5.3:free",
+        base_url="https://router.test/api/v1",
+        fallbacks=["nvidia/x:free"],
+        transport=httpx.MockTransport(handler),
+    )
+
+
+async def test_openrouter_request_and_tool_call_parsing():
+    import httpx
+
+    seen = {}
+
+    def handler(request: httpx.Request):
+        seen["body"] = json.loads(request.content)
+        seen["auth"] = request.headers["authorization"]
+        return httpx.Response(
+            200,
+            json={
+                "model": "nvidia/x:free",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "reasoning_details": [{"type": "r", "data": "abc"}],
+                            "tool_calls": [
+                                {
+                                    "id": "t1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "get_order",
+                                        "arguments": '{"order_number": "OS-1"}',
+                                    },
+                                },
+                                {
+                                    "id": "t2",
+                                    "type": "function",
+                                    "function": {"name": "get_order", "arguments": "{broken"},
+                                },
+                            ],
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 9},
+            },
+        )
+
+    c = _router(handler)
+    history = [
+        ChatMessage("user", text="hi"),
+        ChatMessage(
+            "assistant",
+            tool_calls=[ToolCall("p1", "list_orders", {"status": "DRAFT"})],
+            provider_state={"reasoning_details": [{"type": "r", "data": "prev"}]},
+        ),
+        ChatMessage("tool", tool_call_id="p1", tool_name="list_orders", tool_result={"ok": True}),
+    ]
+    r = await c.generate("SYS", history, [registry.REGISTRY["get_order"].declaration()])
+    body = seen["body"]
+    assert seen["auth"] == "Bearer test-key"
+    assert body["models"] == ["z-ai/glm-5.3:free", "nvidia/x:free"] and body["tool_choice"] == "auto"
+    assert body["messages"][0] == {"role": "system", "content": "SYS"}
+    assert body["messages"][2]["tool_calls"][0]["function"]["arguments"] == '{"status": "DRAFT"}'
+    assert body["messages"][2]["reasoning_details"] == [{"type": "r", "data": "prev"}]  # replayed
+    assert body["messages"][3] == {"role": "tool", "tool_call_id": "p1", "content": '{"ok":true}'}
+    assert body["tools"][0]["function"]["name"] == "get_order"
+    assert r.model == "nvidia/x:free" and (r.input_tokens, r.output_tokens) == (120, 9)
+    assert r.tool_calls[0].arguments == {"order_number": "OS-1"}
+    assert "_invalid_json" in r.tool_calls[1].arguments  # reported back to the model as invalid args
+    assert r.provider_state == {"reasoning_details": [{"type": "r", "data": "abc"}]}
+
+
+async def test_openrouter_daily_cap_fails_fast_and_bursts_retry(monkeypatch):
+    import time
+
+    import httpx
+    import pytest
+
+    from app.agent.llm import LLMQuotaError
+
+    calls = {"n": 0}
+
+    def daily(request):
+        calls["n"] += 1
+        reset_ms = int((time.time() + 6 * 3600) * 1000)
+        return httpx.Response(
+            429,
+            json={"error": {"message": "free-models-per-day"}},
+            headers={"x-ratelimit-reset": str(reset_ms)},
+        )
+
+    with pytest.raises(LLMQuotaError) as exc:
+        await _router(daily).generate("s", [ChatMessage("user", text="hi")], [])
+    assert calls["n"] == 1 and exc.value.retry_after_s > 3600
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr("app.agent.llm.asyncio.sleep", no_sleep)
+    seq = iter(
+        [
+            httpx.Response(429, json={}),
+            httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]}),
+        ]
+    )
+    r = await _router(lambda request: next(seq)).generate("s", [ChatMessage("user", text="hi")], [])
+    assert r.text == "ok"
+
+
+async def test_openrouter_error_in_200_body_is_retried_then_fails(monkeypatch):
+    import httpx
+    import pytest
+
+    from app.agent.llm import LLMError
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr("app.agent.llm.asyncio.sleep", no_sleep)
+    with pytest.raises(LLMError, match="after 3 attempts"):
+        await _router(lambda r: httpx.Response(200, json={"error": {"message": "upstream down"}})).generate(
+            "s", [ChatMessage("user", text="hi")], []
+        )
+
+
+def test_provider_selection(monkeypatch):
+    from app.agent.llm import OpenAICompatibleLLMClient, make_llm_client
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "llm_provider", "openrouter")
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "k")
+    assert isinstance(make_llm_client(), OpenAICompatibleLLMClient)
+    assert (
+        get_settings().assistant_configured
+        and get_settings().assistant_model == "nvidia/nemotron-3.5-super-vl:free"
+    )

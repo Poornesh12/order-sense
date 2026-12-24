@@ -109,6 +109,16 @@ class ScriptedLLMClient(LLMClient): # tests: returns queued LLMResponses and rec
 - Tool declarations come from `ToolSpec.parameters_schema()` (JSON Schema produced from the Pydantic args model).
 - Use the SDK's default safety settings.
 
+### Provider update (2026-12-24)
+
+Gemini's free tier allows only 20 requests/day for `gemini-helium`, too few for evals. Added:
+- `OpenAICompatibleLLMClient` (OpenRouter by default; also works with Ollama, Groq, vLLM): tools in
+  OpenAI format, OpenRouter `models` fallback routing, `reasoning_details` replayed like thought
+  signatures, daily-cap 429s fail fast (`ASSISTANT_QUOTA_EXHAUSTED`).
+- `LocalEmbeddingClient` (fastembed `BAAI/bge-base-en-v1.5`, 768 dims, CPU), the default, so semantic
+  search and RAG need no API at all. The knowledge cutoff is per model (0.68 for bge, 0.55 for Gemini),
+  measured on the seed knowledge base.
+
 ### Embeddings (`app/agent/embeddings.py`)
 
 ```python

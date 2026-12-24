@@ -10,8 +10,8 @@
 | Migrations | **Alembic** (async template) | All schema changes, including extensions and indexes, go through Alembic |
 | Auth | Email + password: bcrypt hashes, JWT access tokens (PyJWT), rotating refresh tokens in an httpOnly cookie | No external SSO |
 | Event bus | Amazon EventBridge via boto3; **LocalStack** locally | Transactional outbox + publisher worker. LocalStack is pinned to `4.14.0`, the last community image that runs without an auth token (newer images need `LOCALSTACK_AUTH_TOKEN`) |
-| AI | Google **Gemini API** via the `google-genai` SDK | Wrapped behind our own `LLMClient` interface |
-| Embeddings | `gemini-embedding-2`, 768 dimensions, stored in pgvector | Embedding size is fixed by a migration |
+| AI | **OpenRouter** (OpenAI-compatible chat completions, free models with fallbacks) or Google **Gemini** (`google-genai`), chosen by `LLM_PROVIDER` | Wrapped behind our own `LLMClient` interface |
+| Embeddings | Local **fastembed** `BAAI/bge-base-en-v1.5` (default) or `gemini-embedding-2`; 768 dimensions in pgvector | Embedding size is fixed by a migration; knowledge relevance cutoff is per model |
 | Frontend | React 19, Vite 8, TypeScript 6.0, MUI 9, Redux Toolkit 2, React Router 7, axios, SCSS modules | Runtime `/config.json`; Inter font |
 | Agent observability | OpenTelemetry (GenAI semantic conventions) → OTLP; optional local trace UI via the `observability` Compose profile; Prometheus metrics | Postgres stays the source of truth for turns |
 | Streaming | Server-Sent Events from FastAPI; fetch-stream parser in the frontend | |

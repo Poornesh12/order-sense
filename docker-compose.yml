@@ -45,6 +45,7 @@ services:
       - "8080:8080"
     volumes:
       - ./backend:/app
+      - models:/models   # local embedding model cache
     depends_on:
       postgres:
         condition: service_healthy
@@ -62,6 +63,7 @@ services:
     command: ["python", "-m", "app.events.worker"]
     volumes:
       - ./backend:/app
+      - models:/models
     depends_on:
       backend:
         condition: service_healthy
@@ -78,3 +80,4 @@ services:
 
 volumes:
   pgdata:
+  models:

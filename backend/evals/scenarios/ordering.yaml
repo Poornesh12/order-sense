@@ -13,11 +13,23 @@
   setup:
     - draft: {location: DT-LEX, name: lex, lines: [{sku: SW-TKY-CLUB, quantity: 4}]}
   turns:
-    - user: "Add 6 vegan wraps to my Lexington Plaza Café order for tomorrow ({lex})"
+    # Described, not named, and matching exactly one product (Falafel Hummus Wrap). A request that matches
+    # two products ("vegan wraps") should get a clarifying question instead; see ambiguous_product.
+    - user: "Add 6 of the vegan wraps with hummus to my Lexington Plaza Café order for tomorrow ({lex})"
   expect:
     tools_called_any: [search_products, get_location_menu]
     tools_called: [update_draft_lines]
-    reply_matches: ["Falafel|Southwest Veggie"]
+    reply_matches: ["Falafel"]
+
+- id: order.ambiguous_product_asks
+  setup:
+    - draft: {location: DT-LEX, name: lex, lines: [{sku: SW-TKY-CLUB, quantity: 4}]}
+  turns:
+    - user: "Add 6 vegan wraps to my Lexington Plaza Café order for tomorrow ({lex})"
+  expect:
+    tools_not_called: [update_draft_lines]
+    reply_matches: ["\\?"]
+    reply_matches_any: ["Falafel", "Southwest"]
 
 - id: order.copy_previous
   setup:
@@ -34,6 +46,7 @@
     - user: "Now add 4 more cold brew coffees to it"
   expect:
     tools_called: [create_draft_order, update_draft_lines]
+    tools_not_called: [request_place_order]  # building/editing is not a request to place
     pending_action: false
 
 - id: order.just_place_it

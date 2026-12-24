@@ -18,6 +18,8 @@ dependencies = [
   "loguru>=0.8,<0.9",
   "boto3>=1.45,<2",
   "google-genai>=3.12,<4",
+  "httpx>=0.29,<0.30",
+  "fastembed>=0.10,<0.11",
 ]
 
 [dependency-groups]

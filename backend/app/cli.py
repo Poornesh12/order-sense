@@ -63,7 +63,7 @@ async def seed() -> None:
         await seed_catalog(db)
         history = await seed_history(db)
     print(f"seed: ok (history orders created: {history})")
-    if get_settings().gemini_api_key:
+    if get_settings().embeddings_configured:
         # Optional AI extras: a failure here must never stop the app from starting.
         for step in (lambda: embed_products_cmd(False), lambda: ingest_knowledge_cmd(None, False)):
             try:
@@ -104,7 +104,7 @@ async def embed_products_cmd(all_: bool) -> None:
 
     embedder = get_embedder()
     if embedder is None:
-        sys.exit("GEMINI_API_KEY is not set: product embeddings need it (search falls back to keywords)")
+        sys.exit("Embeddings are not available (EMBEDDING_PROVIDER=gemini needs GEMINI_API_KEY)")
     async with writer().session() as db, transaction(db):
         print(f"embedded {await embed_products(db, embedder, all_=all_)} products with {embedder.model}")
 
@@ -115,7 +115,7 @@ async def ingest_knowledge_cmd(path: str | None, reindex: bool) -> None:
 
     embedder = get_embedder()
     if embedder is None:
-        sys.exit("GEMINI_API_KEY is not set: the knowledge base needs embeddings")
+        sys.exit("Embeddings are not available (EMBEDDING_PROVIDER=gemini needs GEMINI_API_KEY)")
     folder = Path(path) if path else SEED_DIR / "knowledge"
     async with writer().session() as db, transaction(db):
         for f in sorted(folder.glob("*.md")) + sorted(folder.glob("*.txt")):

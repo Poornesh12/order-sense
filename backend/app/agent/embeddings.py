@@ -91,6 +91,51 @@ class GeminiEmbeddingClient:
         return vector
 
 
+class LocalEmbeddingClient:
+    """Embeddings computed in-process with fastembed (ONNX, CPU). Free, no API, no quota.
+
+    BAAI/bge-base-en-v1.5 gives 768-dim vectors (matches the vector(768) columns). fastembed applies the
+    model's own query/passage conventions via query_embed / passage_embed. The model (~200 MB) is
+    downloaded once into EMBEDDING_CACHE_DIR (a Docker volume).
+    """
+
+    _models: dict[str, object] = {}
+
+    def __init__(self, model: str | None = None, cache_dir: str | None = None):
+        settings = get_settings()
+        self.model = model or settings.local_embedding_model
+        self.cache_dir = cache_dir or settings.embedding_cache_dir
+        self.cache = _QueryCache()
+
+    def _engine(self):
+        from fastembed import TextEmbedding
+
+        if self.model not in self._models:
+            self._models[self.model] = TextEmbedding(self.model, cache_dir=self.cache_dir)
+        return self._models[self.model]
+
+    def _documents_sync(self, texts: list[str]) -> list[list[float]]:
+        return [v.tolist() for v in self._engine().passage_embed(texts, batch_size=32)]
+
+    def _query_sync(self, text: str) -> list[float]:
+        return next(iter(self._engine().query_embed([text]))).tolist()
+
+    async def embed_documents(self, texts: Sequence[tuple[str, str]]) -> list[list[float]]:
+        items = [f"{title}. {text}" if title else text for title, text in texts]
+        vectors = await asyncio.to_thread(self._documents_sync, items)
+        if len(vectors) != len(items) or any(len(v) != EMBEDDING_DIM for v in vectors):
+            raise RuntimeError(f"{self.model} must produce {EMBEDDING_DIM}-dim vectors")
+        return vectors
+
+    async def embed_query(self, text: str) -> list[float]:
+        key = text.strip().lower()
+        cached = self.cache.get(key)
+        if cached is None:
+            cached = await asyncio.to_thread(self._query_sync, text)
+            self.cache.put(key, cached)
+        return cached
+
+
 class FakeEmbeddingClient:
     """Deterministic bag-of-words vectors: texts sharing words get similar vectors. For tests only.
 
@@ -124,10 +169,16 @@ _embedder: EmbeddingClient | None = None
 
 
 def get_embedder() -> EmbeddingClient | None:
-    """The process-wide embedding client, or None when no API key is configured (keyword fallback)."""
+    """The process-wide embedding client (EMBEDDING_PROVIDER).
+
+    None when it can't run; product search then falls back to keywords."""
     global _embedder
-    if _embedder is None and get_settings().gemini_api_key:
-        _embedder = GeminiEmbeddingClient()
+    settings = get_settings()
+    if _embedder is None:
+        if settings.embedding_provider == "local":
+            _embedder = LocalEmbeddingClient()
+        elif settings.gemini_api_key:
+            _embedder = GeminiEmbeddingClient()
     return _embedder
 
 

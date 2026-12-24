@@ -1,7 +1,7 @@
 """FastAPI dependencies for the assistant. Tests override these to inject fakes."""
 
 from app.agent.embeddings import EmbeddingClient, get_embedder
-from app.agent.llm import GeminiLLMClient, LLMClient
+from app.agent.llm import LLMClient, make_llm_client
 from app.core.config import get_settings
 from app.core.database import writer
 from app.core.errors_assistant import AssistantNotConfiguredError
@@ -12,9 +12,10 @@ _llm: LLMClient | None = None
 def get_llm() -> LLMClient:
     global _llm
     if not get_settings().assistant_configured:
-        raise AssistantNotConfiguredError("The assistant isn't configured (no GEMINI_API_KEY).")
+        key = "OPENROUTER_API_KEY" if get_settings().llm_provider == "openrouter" else "GEMINI_API_KEY"
+        raise AssistantNotConfiguredError(f"The assistant isn't configured (no {key}).")
     if _llm is None:
-        _llm = GeminiLLMClient()
+        _llm = make_llm_client()
     return _llm
 
 

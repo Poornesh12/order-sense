@@ -1,9 +1,10 @@
 """Live evaluation harness for the ordering assistant (spec 03, task 9).
 
-Runs YAML scenarios against the real model (Gemini) and real embeddings, on a separate database
-(`ordersense_eval`) seeded with the demo catalog + 8 weeks of history + the knowledge base (plus a
-document with injected instructions). Every scenario runs in a transaction that is rolled back, with the
-clock frozen to the next Tuesday 09:00 New York time, so "tomorrow" is always a Wednesday delivery day.
+Runs YAML scenarios against the configured real model (LLM_PROVIDER) and embeddings
+(EMBEDDING_PROVIDER), on a separate database (`ordersense_eval`) seeded with the demo catalog,
+8 weeks of history and the knowledge base (plus a document with injected instructions). Every scenario
+runs in a transaction that is rolled back, with the clock frozen to the next Tuesday 09:00 New York
+time, so "tomorrow" is always a Wednesday delivery day.
 
 Only runs when RUN_LIVE_EVALS=1 (it costs model calls).
 """
@@ -92,7 +93,7 @@ async def prepare_database(url: str) -> None:
     await engine.dispose()
 
 
-async def seed(session_factory, embedder) -> None:
+async def seed(session_factory, embedder, history_until: date) -> None:
     from app.agent.rag import ingest_document
     from app.agent.search import embed_products
     from app.cli import seed_routes, seed_users
@@ -103,7 +104,7 @@ async def seed(session_factory, embedder) -> None:
         routes = await seed_routes(db)
         await seed_users(db, routes)
         await seed_catalog(db)
-        await seed_history(db)
+        await seed_history(db, end=history_until)  # no gap between history and the frozen eval clock
         await embed_products(db, embedder)
         folders = [HERE.parent / "seed" / "knowledge", HERE / "fixtures" / "knowledge"]
         for folder in folders:
@@ -310,16 +311,16 @@ async def main(only: str | None = None, dry_run: bool = False) -> int:
     os.environ["DATABASE_URL"] = url
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from app.agent.embeddings import GeminiEmbeddingClient
-    from app.agent.llm import GeminiLLMClient
+    from app.agent.embeddings import get_embedder
+    from app.agent.llm import make_llm_client
     from app.agent.prompts import PROMPT_VERSION
     from app.core.config import get_settings
     from app.core.logging import setup_logging
     from app.core.time import today
 
     settings = get_settings()
-    if not settings.gemini_api_key and not dry_run:
-        print("GEMINI_API_KEY is not set.")
+    if not settings.assistant_configured and not dry_run:
+        print(f"The {settings.llm_provider} API key is not set.")
         return 2
     setup_logging("WARNING", json=False)
     await prepare_database(url)
@@ -331,11 +332,10 @@ async def main(only: str | None = None, dry_run: bool = False) -> int:
         embedder = FakeEmbeddingClient()
         llm = ScriptedLLMClient([reply("(dry run)")] * 100, model="dry-run")
     else:
-        embedder, llm = GeminiEmbeddingClient(), GeminiLLMClient()
-    print(f"Seeding {url.rsplit('/', 1)[-1]} (catalog, history, embeddings, knowledge)…")
-    await seed(async_sessionmaker(engine, expire_on_commit=False), embedder)
-
+        embedder, llm = get_embedder(), make_llm_client()
     clock_now = eval_clock(today())
+    print(f"Seeding {url.rsplit('/', 1)[-1]} (catalog, history, embeddings, knowledge)…")
+    await seed(async_sessionmaker(engine, expire_on_commit=False), embedder, clock_now.date())
     scenarios = load_scenarios(only)
     report = Report(llm.model, PROMPT_VERSION, datetime.now(NY).isoformat())
     print(

@@ -83,19 +83,30 @@ docker compose exec localstack awslocal sqs receive-message --queue-url http://l
 
 ## The assistant
 
-A tool-calling agent on Google Gemini (`gemini-helium`, embeddings `gemini-embedding-2`, 768 dimensions in
-pgvector). Open it from the **Assistant** button in the header.
+A tool-calling agent. Open it from the **Assistant** button in the header.
 
-**Enable it:** put a key in `.env` (`GEMINI_API_KEY=...`) and restart (`docker compose up -d`). The seed
-command then also embeds products and ingests `backend/seed/knowledge/*.md`; run them by hand with:
+**Model providers** (set in `.env`; only `app/agent/llm.py` and `embeddings.py` know about them):
+
+| Setting | Options | Default |
+|---|---|---|
+| `LLM_PROVIDER` | `openrouter` (any OpenAI-compatible API), `gemini` | `openrouter` with `nvidia/nemotron-3.5-super-vl:free`, falling back to `nvidia/nemotron-3-ultra-550b-a55b:free`, `z-ai/glm-5.3:free` |
+| `EMBEDDING_PROVIDER` | `local` (fastembed `BAAI/bge-base-en-v1.5`, CPU, free), `gemini` | `local` |
+
+OpenRouter free models are limited to 20 requests/minute and 50/day (1,000/day once the account has
+bought ≥ $10 of credits). Each assistant message uses 2–5 requests. Free endpoints may log prompts, so
+use them with demo data only. Local embeddings need no key; the ~200 MB model downloads once into the
+`models` volume. Switching embedding models re-embeds automatically on the next start.
+
+**Enable it:** put the provider's key in `.env` (`OPENROUTER_API_KEY=...` or `GEMINI_API_KEY=...`) and
+restart (`docker compose up -d`). Products and `backend/seed/knowledge/*.md` are embedded on start; run
+it by hand with:
 
 ```bash
 docker compose exec backend python -m app.cli embed-products
 docker compose exec backend python -m app.cli ingest-knowledge
 ```
 
-Without a key everything else works; the assistant reports itself unavailable and product search uses
-trigram keyword matching.
+Without a key everything else works; the assistant reports itself unavailable.
 
 **How it stays safe**
 - It acts as the signed-in user: the 15 tools call the same services as the UI, so permissions, route
