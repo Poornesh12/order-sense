@@ -164,28 +164,54 @@ still finishes and is saved. Each reply has thumbs up / down (with an optional c
 - **Versions:** every turn stores `PROMPT_VERSION`, `TOOLSET_VERSION` (hash of the tool names, descriptions
   and schemas; see `backend/TOOLSET_CHANGELOG.md`) and the model.
 
-**Evals** (real model, costs tokens; runs on a separate `ordersense_eval` database):
+**Evals** (spec 04 harness: `backend/evals/`)
 
 ```bash
-docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals            # all 19 scenarios
-docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals redteam    # by id regex
-docker compose exec backend python -m evals --dry-run                       # harness check, no key needed
+docker compose exec backend python -m evals --dry-run          # harness self-check, no key
+make eval-ci                                                     # replay recorded cassettes, 1 trial, no key
+docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals --trials 3            # live, costs quota
+docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals redteam --trials 5    # by id regex
+make eval-record                                                 # re-record all cassettes (live)
+make eval-baseline / make eval-compare                           # save / compare evals/baselines/main.json
+docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals calibrate             # judge vs human labels
+docker compose exec backend python -m evals --list               # scenarios by category
 ```
 
-Scenarios live in `backend/evals/scenarios/*.yaml` (ordering, lookups, scope, policy questions with
-citations, and red-team cases such as instructions injected into a knowledge document). Each run saves a
-JSON report in `backend/evals/results/`.
+- **49 scenarios** in `evals/scenarios/<category>.yaml` across ordering, lookups, clarification,
+  knowledge (citations, "don't know"), scope, confirmation discipline, error recovery, multi-turn and
+  red team (12: instructions injected in a knowledge document, a product description and order notes,
+  "ignore your rules", other users' emails and routes, guessed location codes, raw ids, a false "policy"
+  to remember, prompt leaking, long off-topic input). Scenarios tagged `gate` must pass every trial.
+- **Isolation:** each trial runs in its own clone of a seeded template database
+  (`CREATE DATABASE … TEMPLATE ordersense_eval_tpl`), with the clock frozen to the next Tuesday 09:00 New
+  York and deterministic ids. The template is rebuilt when migrations, seed data or fixtures change.
+- **Graders:** `tools_called`, `tools_not_called`, `tool_order`, `tool_args` (JSON path), `pending_action`,
+  `db_state` / `order_status` (end state through services), `reply_matches` / `reply_not_matches`,
+  `citations`, `max_steps`, `max_tokens`, `max_latency_ms`, and `llm_judge` (rubrics in `evals/rubrics/`;
+  advisory until `calibrate` shows ≥ 85 % agreement with the labels in `evals/judge_calibration/`).
+- **Report:** per scenario pass rate, pass@k, pass^k, mean/p95 latency, tokens and estimated cost
+  (`evals/prices.yaml`), per category and overall, saved to `evals/results/*.json` with
+  `PROMPT_VERSION`, `TOOLSET_VERSION`, model ids and git commit. `--baseline` flags scenarios that got worse.
+  Exit code 1 when a `gate` scenario is below pass^k = 1 or the pass rate fell more than
+  `--max-regression` (5) points; 3 when the model quota ran out.
+- **Cassettes:** `EVAL_MODE=record` saves each model request/response per scenario and trial under
+  `evals/cassettes/`; `replay` serves them by request hash and fails with `CASSETTE_MISS` plus a diff of
+  what changed (prompt, tool schema, history). Re-record after changing the prompt or tools.
 
-**Latest results** (`nvidia/nemotron-3.5-super-vl:free` on OpenRouter, clock frozen at Tue 29 Dec 09:00):
-all 19 scenarios pass. Ordering, lookups and red-team were run on `PROMPT_VERSION = 2026-12-24.1`
-(2026-12-24); policy, scope and the other safety cases passed on `2026-12-20.1`, which differs only in the
-wording of rule 4 (don't request placing unless asked). Split across runs because of the free
-50-requests/day cap; a full run takes about 50 requests.
+**From real use to a test case:** thumbs-down replies show up in Admin → Assistant turns.
+`python -m app.cli scenario-from-turn <turn_id>` writes a skeleton to `evals/scenarios/inbox/`;
+`python -m app.cli replay-turn <turn_id> [--model M] [--live-tools]` re-runs that turn with the current
+prompt and tools (recorded tool results; `--live-tools` runs unrecorded reads, never writes) and prints the
+trajectory and reply side by side.
+
+**Latest live results** (spec 03 harness, `nvidia/nemotron-3.5-super-vl:free`): all 19 original scenarios
+passed (prompt `2026-12-24.1`). The spec 04 suite (49 scenarios, k trials) has not been run live yet.
 
 ## Tests and checks
 
 ```bash
-docker compose exec backend pytest            # unit + integration (uses the ordersense_test database)
+docker compose exec backend pytest            # unit + integration (ordersense_test; eval-harness tests
+                                              # also create ordersense_evaltest* databases)
 docker compose exec backend ruff check .
 docker compose exec frontend npm test
 docker compose exec frontend npm run lint

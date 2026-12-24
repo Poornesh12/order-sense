@@ -15,12 +15,13 @@ engineering. **Read `docs/HANDOFF.md` first** for current status, decisions and 
 ## Run / test (everything runs in Docker)
 ```bash
 docker compose up -d                       # postgres, localstack, backend :8080, worker, frontend :8000
-docker compose exec backend pytest -q      # ~134 tests, uses ordersense_test DB, never calls real models
+docker compose exec backend pytest -q      # ~232 tests, uses ordersense_test DB, never calls real models
 docker compose exec backend ruff check . && docker compose exec backend ruff format --check .
 docker compose exec frontend npm test      # Vitest + RTL + MSW
 docker compose exec frontend npm run lint  # eslint + prettier check
 docker compose exec backend python -m evals --dry-run          # eval harness check, no key needed
-docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals 'regex'   # real model, costs quota
+docker compose exec -e RUN_LIVE_EVALS=1 backend python -m evals 'regex' --trials 3   # real model, costs quota
+make eval-ci                               # replay recorded cassettes (no key); make eval-record re-records
 ```
 Demo logins: `orderer@` / `manager@` / `admin@ordersense.local`, passwords `orderer-pass-123` etc.
 
@@ -47,6 +48,16 @@ Demo logins: `orderer@` / `manager@` / `admin@ordersense.local`, passwords `orde
   running evals; the harness fails fast with `ASSISTANT_QUOTA_EXHAUSTED` when the cap is hit.
 - LocalStack is pinned to `4.14.0` (newer images need an auth token).
 - Ruff line length is 110; `RUF001/2` (typographic characters) are allowed on purpose.
+- Changing a tool's description/schema changes `TOOLSET_VERSION`: add the new hash to
+  `backend/TOOLSET_CHANGELOG.md` (a unit test enforces it), bump `PROMPT_VERSION` for prompt edits, and
+  re-record cassettes.
+- pytest's `norecursedirs = ["evals"]` also skips any test folder named `evals`; eval-harness tests live
+  in `tests/unit/eval_harness/` and `tests/integration/test_eval_harness.py`.
+- **Cloud sessions (no Docker images from ghcr.io, no HuggingFace):** run Postgres 16 natively
+  (`apt-get install postgresql-16-pgvector`, `pg_ctlcluster 16 main start`, create role/DBs `ordersense`,
+  `ordersense_test`), a Python 3.12 venv with `uv pip install` of the backend deps, LocalStack via
+  `dockerd &` + `docker compose up -d localstack`, and `npm ci` in `frontend/`. Point `DATABASE_URL` /
+  `TEST_DATABASE_URL` at `localhost:5432`. The fastembed model can't download there; use fake embeddings.
 
 ## Map
 - `backend/app`: `routers → services → crud → models`; `agent/` (providers/, search, rag, runner,

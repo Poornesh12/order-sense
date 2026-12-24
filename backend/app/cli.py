@@ -127,6 +127,46 @@ async def ingest_knowledge_cmd(path: str | None, reindex: bool) -> None:
             print(f"{'embedded' if embedded else 'unchanged'}: {f.name} ({doc.chunk_count} chunks)")
 
 
+async def replay_turn_cmd(
+    turn_id: str, model: str | None, prompt_version: str | None, live_tools: bool
+) -> int:
+    import uuid
+
+    from app.agent.prompts import PROMPT_VERSION
+    from app.agent.providers import create_llm, get_embedder, resolve_llm
+    from app.agent.replay import format_replay, replay_turn
+
+    if prompt_version and prompt_version != PROMPT_VERSION:
+        sys.exit(
+            f"This checkout has prompt {PROMPT_VERSION}, not {prompt_version}. Check out the commit "
+            "with that PROMPT_VERSION to replay against it."
+        )
+    settings = get_settings().model_copy(update={"llm_model": model}) if model else get_settings()
+    config = resolve_llm(settings)
+    if not config.configured:
+        sys.exit(f"LLM provider {config.provider!r} needs {config.missing}.")
+    result = await replay_turn(
+        writer().session,
+        uuid.UUID(turn_id),
+        create_llm(config),
+        live_tools=live_tools,
+        embedder=get_embedder(),
+    )
+    print(format_replay(result))
+    return 1 if result.diverged else 0
+
+
+async def scenario_from_turn_cmd(turn_id: str) -> None:
+    import uuid
+
+    from app.agent.scenario_export import write_skeleton
+    from app.agent.timeline import load_turn
+
+    async with writer().session() as db:
+        path = write_skeleton(await load_turn(db, uuid.UUID(turn_id)))
+    print(f"wrote {path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -140,6 +180,15 @@ def main(argv: list[str] | None = None) -> None:
     admin = sub.add_parser("create-admin", help="create an admin user")
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
+    rep = sub.add_parser("replay-turn", help="re-run a recorded assistant turn (prints a trajectory diff)")
+    rep.add_argument("turn_id")
+    rep.add_argument("--model", help="model id for the same provider (default: the configured model)")
+    rep.add_argument("--prompt-version", help="fail unless this checkout has that PROMPT_VERSION")
+    rep.add_argument("--live-tools", action="store_true", help="run unrecorded READ tools on the current DB")
+    sft = sub.add_parser(
+        "scenario-from-turn", help="write an eval scenario skeleton to evals/scenarios/inbox/"
+    )
+    sft.add_argument("turn_id")
     args = parser.parse_args(argv)
 
     setup_logging(get_settings().log_level)
@@ -157,6 +206,12 @@ def main(argv: list[str] | None = None) -> None:
                 await embed_products_cmd(args.all)
             elif args.command == "ingest-knowledge":
                 await ingest_knowledge_cmd(args.path, args.reindex)
+            elif args.command == "replay-turn":
+                code = await replay_turn_cmd(args.turn_id, args.model, args.prompt_version, args.live_tools)
+                if code:
+                    raise SystemExit(code)
+            elif args.command == "scenario-from-turn":
+                await scenario_from_turn_cmd(args.turn_id)
         finally:
             await close_db()
 

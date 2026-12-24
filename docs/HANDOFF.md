@@ -19,24 +19,31 @@ Remote: https://github.com/Poornesh12/order-sense (push only when the user asks)
 | 01 Foundation & auth | `main` @ `3b99bf7` | ✅ done, pushed |
 | 02 Catalog, ordering & events | `spec-02-catalog-ordering` @ `cd26062` | ✅ done, pushed |
 | 03 Ordering assistant | `spec-03-ordering-assistant` | ✅ done (all 19 evals passed live on prompt 2026-12-24.1 / 2026-12-20.1); several commits not pushed |
-| 04 Agent observability & evals | — | not started (spec written) |
+| 04 Agent observability & evals | `spec-04-agent-observability-77cwsw` | ✅ tasks 1–7, 8.1, 9 done (cloud session 2026-12-24); 8.2 (record cassettes) and 10 (live baseline) need a model key |
 | 05 Autonomous & multi-agent | — | not started (spec written) |
 
 Nothing is merged into `main` beyond spec 01. Merging the stacked branches (PRs 02 → main, then 03) is
 the user's call.
 
-Tests at handoff: backend 134 passed, frontend 19 passed, ruff/eslint/prettier clean.
+Tests at handoff: backend 232 passed, frontend 26 passed, ruff/eslint/prettier clean.
 
 ## 3. Immediate next steps
-1. Spec 03 is complete (task 9.2 finished 2026-12-24: the last failure was a false-positive regex in the
-   scenarios, fixed with `(?<!nothing )`). Push / open PRs when the user asks.
-2. Optional "step 2" the user deferred: a local model through Ollama for unlimited free evals
-   (`LLM_PROVIDER=ollama`, `LLM_MODEL=<model>`; run Ollama natively on the Mac, the Docker VM has ~8 GB).
-   Expect weaker tool use from 7–8B models; a useful eval comparison.
-3. **Spec 04** (streaming SSE, OpenTelemetry tracing, replay, eval harness v2 with pass^k, cassettes for
-   CI, budgets/metrics) on a new branch `spec-04-...` stacked on spec 03, then **spec 05** (sub-agents /
-   route batch, Autopilot, memory, MCP server). Read each spec's requirements → design → tasks and follow
-   the tasks in order.
+1. **Spec 04 leftovers (need a model key, run on the Mac):**
+   - Record cassettes: `make eval-record` (49 scenarios × 1 trial ≈ 150–250 model requests, so more than
+     one day of the free OpenRouter cap; run by category regex over several days, e.g.
+     `python -m evals redteam --mode record --trials 1`). Commit `backend/evals/cassettes/`. Then
+     `make eval-ci` must pass with no key.
+   - Final checkpoint (task 10): `make eval-baseline` (5 trials), record pass^k per category, cost and
+     PROMPT_VERSION/TOOLSET_VERSION in the README; then make one deliberate prompt change and
+     `make eval-compare`.
+   - Calibrate the judge: review the labels in `backend/evals/judge_calibration/` (drafted by Claude), then
+     `python -m evals calibrate`.
+   - Repeat checkpoint 6 with a real model: `docker compose --profile observability up -d` with
+     `OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318` in `.env`.
+2. Spec 03/04 branches: push / open PRs when the user asks. The spec 04 branch was committed in a cloud
+   session whose GitHub push was refused (app not connected); check the remote branch is up to date.
+3. **Spec 05** (sub-agents / route batch, Autopilot, memory, MCP server) on a new branch stacked on spec 04.
+4. Optional: a local model through Ollama for unlimited free evals (see section 5).
 
 ## 4. Environment / config
 - `.env` (git-ignored) currently has `LLM_PROVIDER=openrouter`, a valid `OPENROUTER_API_KEY` (free
@@ -81,6 +88,12 @@ Tests at handoff: backend 134 passed, frontend 19 passed, ruff/eslint/prettier c
   in `providers/fakes.py`. The refactor also fixed a bug where `/assistant/status` reported the Gemini
   model while running on OpenRouter.
 
+- Spec 04 (2026-12-24, cloud session): streaming via SSE with a background task registry and
+  cooperative cancellation; OpenTelemetry tracing (Jaeger profile); Admin → Assistant turns; token budgets
+  and `/metrics`; eval harness v2 (template-DB isolation, graders, judge + calibration, k trials,
+  baselines, cassettes); replay-turn and scenario-from-turn. Deviations are at the end of spec 04's
+  design.md.
+
 ## 6. Key files for the agent
 - `backend/app/agent/runner.py`: turn loop, history trimming, parallel reads / sequential writes, busy
   lock, step limit, quota/upstream errors.
@@ -91,5 +104,9 @@ Tests at handoff: backend 134 passed, frontend 19 passed, ruff/eslint/prettier c
   confirm tools only create pending actions).
 - `backend/app/services/assistant_actions.py`: confirm/reject (version check, expiry, claim, notes).
 - `backend/app/agent/prompts.py`: versioned system prompt (bump `PROMPT_VERSION` on every change).
-- `backend/evals/harness.py` + `scenarios/*.yaml`: live evals (19 scenarios), `--dry-run`.
+- `backend/evals/harness/` (cli, scenario, isolation, trials, graders/, cassette, report, compare) +
+  `scenarios/<category>.yaml` (49), `rubrics/`, `judge_calibration/`, `cassettes/`, `baselines/`.
+- `backend/app/agent/events.py` (turn events/sinks), `tasks.py` (background turns), `telemetry.py`,
+  `timeline.py` (turn from Postgres), `replay.py`, `scenario_export.py`; `app/core/metrics.py`;
+  `app/routers/admin_assistant.py`.
 - Frontend assistant: `frontend/src/view/Assistant/*`, `redux/reducer/assistantSlice.ts`.

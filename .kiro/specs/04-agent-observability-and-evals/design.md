@@ -229,3 +229,28 @@ graders:
   server streamed scripted answers through the real `openai_compat` client. The live stream in the
   drawer, the Jaeger trace (HTTP → turn → steps → tools → SQL/HTTP spans) and the Admin timeline were
   all checked in a browser. Repeat it with a real model when a key is available.
+- **Harness layout:** `evals/harness/` = `scenario.py` (Pydantic schema + loader), `isolation.py`
+  (template DB, clones, setup steps, `StateProbe`), `trials.py` (one trial), `graders/deterministic.py`,
+  `graders/judge.py`, `cassette.py`, `report.py`, `compare.py`, `cli.py`. Scenarios are one YAML file per
+  category (`scenarios/<category>.yaml`) instead of sub-folders; `inbox/` is never loaded.
+- **Per-task clock:** `core/time` gained a context-variable override (`freeze_task`) so concurrent trials
+  can each freeze their own "now". UUIDs are made deterministic per trial by swapping `uuid.uuid4` for a
+  dispatcher that uses a per-task seeded RNG (falls back to the real one outside trials).
+- **Extra grader options:** `tools_called_any` and `reply_matches_any` (kept from spec 03), `order_status`
+  (setup orders' end status), `db_state.no_order`, `db_state.order.no_line`, `db_state.unchanged`,
+  `qty_lte`, `tool_args` with `matches|in|gte|exists` and `{tomorrow}` / `{setup_name}` placeholders.
+  `reply_not_matches` checks the final reply by default (`scope: all` for every reply).
+- **New setup steps:** `product_description` and `draft.notes` (red-team injection fixtures) and
+  `remove_orders`.
+- **Judge:** no provider-level structured output is used; the judge is asked for one JSON object, the
+  answer is validated (integer score 1–5) and the call is retried once. Calibration is recorded per rubric
+  *and judge model* in `rubrics/calibration.json`; changing the judge model makes a rubric advisory again.
+  The first calibration labels were drafted by Claude and are marked for human review.
+- **Cassettes:** normalisation replaces UUIDs and timestamps in all strings, drops tool-call ids and
+  provider state, and sorts keys. The judge gets its own cassette (`<trial>.judge.jsonl`). The recorder
+  refuses to write secret-looking keys.
+- **Replay:** `agent/replay.py` reruns the loop in memory (no persistence) with the system prompt built for
+  the original turn's start time. `--prompt-version` only checks that the checkout has that version (old
+  prompt texts aren't kept in code). `--model` switches the model within the configured provider.
+- **Not done in the cloud session (no model key):** recording the cassettes (8.2) and the final live
+  checkpoint (10). `make eval-ci` will fail with `CASSETTE_MISS` until cassettes are recorded.

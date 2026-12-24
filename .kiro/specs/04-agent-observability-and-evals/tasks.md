@@ -54,35 +54,38 @@ Make the spec 03 agent measurable: turn events and streaming → tracing → adm
   - [x] 5.3 Tests
     - _Requirements: 9.1_
 
-- [ ] 6. Checkpoint: start with `--profile observability`; send a message that searches products and creates a draft; see the live stream in the drawer, the trace (with DB spans) in the trace UI, and the same timeline in Admin → Assistant Turns.
+- [x] 6. Checkpoint (done with a local stand-in model in the cloud session; repeat with a real model): start with `--profile observability`; send a message that searches products and creates a draft; see the live stream in the drawer, the trace (with DB spans) in the trace UI, and the same timeline in Admin → Assistant Turns.
 
-- [ ] 7. Evaluation harness v2
-  - [ ] 7.1 Scenario schema (Pydantic) + loader; template-database isolation; frozen clock; deterministic UUIDs in eval mode
+- [x] 7. Evaluation harness v2
+  - [x] 7.1 Scenario schema (Pydantic) + loader; template-database isolation; frozen clock; deterministic UUIDs in eval mode
     - _Requirements: 4.1, 4.5_
-  - [ ] 7.2 Deterministic graders with table-driven tests
+  - [x] 7.2 Deterministic graders with table-driven tests
     - _Requirements: 4.2, 9.1_
-  - [ ] 7.3 Trials, concurrency, metrics (pass@k, pass^k, latency, tokens, cost), JSON + console report, baseline compare, exit codes
+  - [x] 7.3 Trials, concurrency, metrics (pass@k, pass^k, latency, tokens, cost), JSON + console report, baseline compare, exit codes
     - _Requirements: 4.6, 4.7, 4.10_
-  - [ ] 7.4 LLM judge + rubrics + calibration set (≥20 labelled replies) + `eval calibrate`
+  - [x] 7.4 LLM judge + rubrics + calibration set (≥20 labelled replies) + `eval calibrate`
     - _Requirements: 4.3, 4.4_
-  - [ ] 7.5 Port the spec 03 scenarios to the new format and grow the suite to ≥40 across all categories, including ≥10 red-team scenarios (add the needed injected product description / order note fixtures)
+  - [x] 7.5 Port the spec 03 scenarios to the new format and grow the suite to ≥40 across all categories, including ≥10 red-team scenarios (add the needed injected product description / order note fixtures)
     - _Requirements: 4.8, 4.9_
 
 - [ ] 8. Cassettes and CI
-  - [ ] 8.1 `RecordingLLMClient`, `CassetteLLMClient`, request normalisation, miss diff
+  - [x] 8.1 `RecordingLLMClient`, `CassetteLLMClient`, request normalisation, miss diff
     - _Requirements: 5.1, 5.2, 5.3_
   - [ ] 8.2 Record cassettes for the whole suite; `make eval-ci` (replay, 1 trial); CI job
+    - Done: `make eval-ci`, `make eval-record`. Open: recording needs a model key and quota (not available in
+      the cloud session); there is no CI pipeline in the repo yet, so `make eval-ci` is the entry point.
     - _Requirements: 5.4, 5.5_
 
-- [ ] 9. Replay and feedback loop
-  - [ ] 9.1 `replay-turn` with `RecordedToolExecutor`, `--live-tools` (reads only), trajectory diff
+- [x] 9. Replay and feedback loop
+  - [x] 9.1 `replay-turn` with `RecordedToolExecutor`, `--live-tools` (reads only), trajectory diff
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5_
-  - [ ] 9.2 `scenario-from-turn` writing skeletons to `scenarios/inbox/`
+  - [x] 9.2 `scenario-from-turn` writing skeletons to `scenarios/inbox/`
     - _Requirements: 6.4_
-  - [ ] 9.3 Tests (divergence detection, no writes to the original conversation)
+  - [x] 9.3 Tests (divergence detection, no writes to the original conversation)
     - _Requirements: 9.1_
 
 - [ ] 10. Final checkpoint
   - Run the live suite with `--trials 5`, save `baselines/main.json`, and record pass^k per category, cost per run and `PROMPT_VERSION`/`TOOLSET_VERSION` in the README
   - Make one deliberate prompt change, run the suite against the baseline, and write down what the comparison showed (this is the workflow every later agent change follows)
   - _Requirements: 4.7, 4.10_
+  - Open: needs a live model (quota). See docs/HANDOFF.md.
