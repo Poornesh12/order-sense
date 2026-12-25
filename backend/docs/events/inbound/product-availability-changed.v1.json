@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "description": "Production can't make `sku` from `unavailable_from` to `unavailable_to` (inclusive).",
+  "properties": {
+    "reason": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Reason",
+      "type": "string"
+    },
+    "sku": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Sku",
+      "type": "string"
+    },
+    "unavailable_from": {
+      "format": "date",
+      "title": "Unavailable From",
+      "type": "string"
+    },
+    "unavailable_to": {
+      "format": "date",
+      "title": "Unavailable To",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sku",
+    "unavailable_from",
+    "unavailable_to"
+  ],
+  "title": "ProductAvailabilityChanged detail (schema 1, inbound)",
+  "type": "object",
+  "x-eventbridge": {
+    "detail-type": "ProductAvailabilityChanged",
+    "source": "ordersense.production"
+  }
+}

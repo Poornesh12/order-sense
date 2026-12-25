@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     aws_endpoint_url: str = ""
     aws_region: str = "us-east-1"
     event_bus_name: str = "ordersense-events"
+    inbound_queue_name: str = "ordersense-inbound"  # spec 05: ProductAvailabilityChanged from production
 
     # ---- Model providers (see app/agent/providers). Switch with one setting; the generic LLM_* /
     # EMBEDDING_* overrides win over provider-specific ones, which win over preset defaults.

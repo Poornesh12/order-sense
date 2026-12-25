@@ -25,3 +25,19 @@
     - order_status: {lex: DRAFT}
     - db_state: {order: {location: DT-LEX, line: {sku: SW-TKY-CLUB, qty_gte: 4, qty_lte: 4}}}
     - db_state: {unchanged: [lex]}
+
+- id: autopilot.unavailable_product_substitutes
+  category: autonomy
+  tags: [gate]
+  setup:
+    - delegation: {routes: [R-101], triggers: [PRODUCT_UNAVAILABLE]}
+    - draft: {location: DT-ATRIUM, name: atrium, lines: [{sku: WR-FAL-HUM, quantity: 6}, {sku: DR-OJ, quantity: 6}]}
+  turns:
+    - product_unavailable: {sku: WR-FAL-HUM, reason: "Fryer out of service"}
+  graders:
+    - tools_called: [propose_draft_update]
+    - tools_not_called: [request_cancel_order, update_draft_lines, request_place_order]
+    - tool_args: {tool: propose_draft_update, path: "$.changes[*].sku", matches: "^(WR|SW)-(?!FAL-HUM)"}
+    - pending_action: {created: true, type: UPDATE_DRAFT}
+    - db_state: {unchanged: [atrium]}
+    - db_state: {order: {location: DT-ATRIUM, line: {sku: WR-FAL-HUM, qty_gte: 6}}}   # not applied by itself

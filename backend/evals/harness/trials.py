@@ -139,6 +139,32 @@ async def run_trial(dbs: Databases, cfg: RunConfig, scenario: Scenario, trial: i
                         if outcome.result is not None:
                             _collect(record, outcome.result)
                     continue
+                if turn.product_unavailable is not None:
+                    import json as _json
+
+                    from app.events.inbound import consumer
+
+                    spec = turn.product_unavailable
+                    detail = {
+                        "sku": spec["sku"],
+                        "unavailable_from": str(resolve_date(spec.get("from"), clock_now)),
+                        "unavailable_to": str(resolve_date(spec.get("to"), clock_now)),
+                        "reason": spec.get("reason", ""),
+                    }
+                    raw = _json.dumps(
+                        {
+                            "id": str(_next_uuid()),
+                            "source": "ordersense.production",
+                            "detail-type": "ProductAvailabilityChanged",
+                            "detail": detail,
+                        }
+                    )
+                    started = time.perf_counter()
+                    status = await consumer.handle_message(session, raw, llm, cfg.embedder)
+                    record.latency_ms += int((time.perf_counter() - started) * 1000)
+                    record.transcript.append({"role": "system", "text": f"inbound event: {status}"})
+                    await _collect_background(session, record, conv.id)
+                    continue
                 if turn.user is not None:
                     text = turn.user.format(**values)
                     record.transcript.append({"role": "user", "text": text})
@@ -228,6 +254,38 @@ def _next_uuid():
     import uuid
 
     return uuid.uuid4()
+
+
+async def _collect_background(session, record: TrialRecord, chat_conversation) -> None:
+    """Runs started by events (not by a chat message): read their turns, tools and cards from the DB."""
+    from app.agent.runner import TurnResult
+    from app.models import AssistantMessage, AssistantPendingAction, AssistantTurn
+
+    async with session() as db:
+        turns = list(
+            await db.scalars(
+                select(AssistantTurn).where(
+                    AssistantTurn.kind == "autopilot", AssistantTurn.conversation_id != chat_conversation
+                )
+            )
+        )
+        for t in turns:
+            messages = list(
+                await db.scalars(
+                    select(AssistantMessage)
+                    .where(AssistantMessage.turn_id == t.id)
+                    .order_by(AssistantMessage.id)
+                )
+            )
+            actions = list(
+                await db.scalars(
+                    select(AssistantPendingAction).where(
+                        AssistantPendingAction.conversation_id == t.conversation_id
+                    )
+                )
+            )
+            result = TurnResult(t.id, t.status, messages, actions, t.input_tokens, t.output_tokens)
+            _collect(record, result)
 
 
 def _uses_judge(scenario: Scenario) -> bool:

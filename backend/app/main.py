@@ -13,6 +13,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.routers import (
     admin_assistant,
     admin_events,
+    admin_inbound,
     admin_knowledge,
     admin_users,
     alerts,
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
         admin_events,
         admin_knowledge,
         admin_assistant,
+        admin_inbound,
     ):
         api.include_router(module.router)
     app.include_router(api)

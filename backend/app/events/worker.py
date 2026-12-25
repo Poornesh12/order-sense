@@ -111,6 +111,7 @@ async def run() -> None:
         loop.add_signal_handler(sig, stop.set)
     logger.info("outbox publisher started", bus=settings.event_bus_name)
     autopilot_task = asyncio.create_task(autopilot_loop(manager, stop))
+    inbound_task = asyncio.create_task(inbound_loop(manager, stop))
     while not stop.is_set():
         try:
             async with manager.session() as db:
@@ -122,6 +123,7 @@ async def run() -> None:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=settings.outbox_poll_seconds)
     await autopilot_task
+    await inbound_task
     await manager.close()
     logger.info("outbox publisher stopped")
 
@@ -148,6 +150,24 @@ async def autopilot_loop(manager: DatabaseSessionManager, stop: asyncio.Event) -
             logger.exception("autopilot scan crashed")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=interval)
+
+
+async def inbound_loop(manager: DatabaseSessionManager, stop: asyncio.Event) -> None:
+    """Spec 05: consume ordersense-inbound (long polling). Without a model, events are still stored and
+    products marked unavailable; owners get plain notifications instead of Autopilot proposals."""
+    from app.agent.providers import create_llm, get_embedder, resolve_llm
+    from app.events.inbound import consumer
+
+    config = resolve_llm()
+    llm = create_llm(config) if config.configured else None
+    embedder = get_embedder() if llm is not None else None
+    while not stop.is_set():
+        try:
+            await consumer.poll_once(manager.session, llm, embedder, wait_s=10)
+        except Exception:
+            logger.exception("inbound poll failed")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=5)
 
 
 if __name__ == "__main__":

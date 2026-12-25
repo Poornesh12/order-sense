@@ -103,4 +103,6 @@ def json_schemas() -> dict[str, dict]:
         schema["title"] = f"{event_type} detail (schema {SCHEMA_VERSION})"
         schema["x-eventbridge"] = {"source": SOURCE, "detail-type": event_type}
         out[SCHEMA_FILES[event_type]] = schema
-    return out
+    from app.events.inbound.contracts import json_schemas as inbound_schemas
+
+    return {**out, **inbound_schemas()}

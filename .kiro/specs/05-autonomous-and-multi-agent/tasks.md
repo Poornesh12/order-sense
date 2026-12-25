@@ -59,14 +59,14 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
   - [x] 6.5 Tests + eval scenarios (drafts + batch action only; never touches a person's draft; revoked route)
     - _Requirements: 10.1, 10.2_
 
-- [ ] 7. Inbound events
-  - [ ] 7.1 LocalStack inbound rule + `ordersense-inbound` queue; inbound contract + JSON Schema; `cli publish-test-event`
+- [x] 7. Inbound events
+  - [x] 7.1 LocalStack inbound rule + `ordersense-inbound` queue; inbound contract + JSON Schema; `cli publish-test-event`
     - _Requirements: 5.1, 5.6_
-  - [ ] 7.2 Consumer (long poll, dedupe, delete after commit, REJECTED/FAILED + alert), admin inbound events list/retry
+  - [x] 7.2 Consumer (long poll, dedupe, delete after commit, REJECTED/FAILED + alert), admin inbound events list/retry
     - _Requirements: 5.2, 5.7_
-  - [ ] 7.3 `ProductAvailabilityChanged` handler → unavailability + Autopilot run with `INBOUND_POLICY` → substitute Proposals
+  - [x] 7.3 `ProductAvailabilityChanged` handler → unavailability + Autopilot run with `INBOUND_POLICY` → substitute Proposals
     - _Requirements: 5.3, 5.4, 5.5_
-  - [ ] 7.4 Tests + eval scenario (substitutes respect menu and location memories)
+  - [x] 7.4 Tests + eval scenario (substitutes respect menu and location memories)
     - _Requirements: 10.1, 10.2_
 
 - [ ] 8. Checkpoint: enable Autopilot with a 12-hour lead; wait for (or trigger) a tick → notification → batch card. Publish a product-unavailable test event → proposals appear in the Order Builder.

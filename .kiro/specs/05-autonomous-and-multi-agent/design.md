@@ -274,3 +274,12 @@ view/Orders/Timeline                    "Autopilot" badge on autopilot events
   active delegation (old rows are kept, revoked) and audits `autopilot.enabled|changed|disabled`.
 - **Evals:** turn type `autopilot_tick: true` runs the scan inside the trial (with a `delegation` setup
   step).
+- **Inbound:** the inbound rule lives on the same `ordersense-events` bus (source `ordersense.production`).
+  Malformed messages get a deterministic id (uuid5 of the body) so redelivery dedupes too. Affected
+  orders = DRAFT or PLACED, containing the SKU, delivery date in the range, cutoff not passed; grouped by
+  `orders.created_by`. Owners with the delegated trigger get an Autopilot run (inbound policy) only for
+  orders in their delegated scope; everything else gets a `product.unavailable` notification. Without a
+  configured model the worker still stores events and marks products unavailable. Unknown SKUs → FAILED.
+  The JSON Schema is `docs/events/inbound/product-availability-changed.v1.json`.
+- **Evals:** turn type `product_unavailable: {sku, from?, to?, reason?}` feeds an event through the consumer;
+  background runs' tools and cards are read back from the database for grading.

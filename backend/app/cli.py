@@ -96,6 +96,7 @@ def export_event_schemas() -> None:
     target = SEED_DIR.parent / "docs" / "events"
     target.mkdir(parents=True, exist_ok=True)
     for name, schema in json_schemas().items():
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
         (target / name).write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n")
         print(f"wrote {target / name}")
 
@@ -167,6 +168,32 @@ async def scenario_from_turn_cmd(turn_id: str) -> None:
     print(f"wrote {path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path}")
 
 
+def publish_test_event(sku: str, date_from: str, date_to: str, reason: str) -> None:
+    """Send a ProductAvailabilityChanged event to the bus, as production would (spec 05, Req 5.6)."""
+    from datetime import date
+
+    from app.events.inbound.contracts import PRODUCT_AVAILABILITY_CHANGED, SOURCE, ProductAvailabilityChanged
+    from app.events.publisher import events_client
+
+    detail = ProductAvailabilityChanged(
+        sku=sku,
+        unavailable_from=date.fromisoformat(date_from),
+        unavailable_to=date.fromisoformat(date_to),
+        reason=reason,
+    )
+    res = events_client().put_events(
+        Entries=[
+            {
+                "Source": SOURCE,
+                "DetailType": PRODUCT_AVAILABILITY_CHANGED,
+                "EventBusName": get_settings().event_bus_name,
+                "Detail": detail.model_dump_json(),
+            }
+        ]
+    )
+    print(f"published {PRODUCT_AVAILABILITY_CHANGED} for {sku}: {res['Entries'][0].get('EventId', res)}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -185,6 +212,12 @@ def main(argv: list[str] | None = None) -> None:
     rep.add_argument("--model", help="model id for the same provider (default: the configured model)")
     rep.add_argument("--prompt-version", help="fail unless this checkout has that PROMPT_VERSION")
     rep.add_argument("--live-tools", action="store_true", help="run unrecorded READ tools on the current DB")
+    pte = sub.add_parser("publish-test-event", help="send a test inbound event to LocalStack")
+    pte.add_argument("kind", choices=["product-unavailable"])
+    pte.add_argument("--sku", required=True)
+    pte.add_argument("--from", dest="date_from", required=True)
+    pte.add_argument("--to", dest="date_to", required=True)
+    pte.add_argument("--reason", default="Test: production can't make it")
     sft = sub.add_parser(
         "scenario-from-turn", help="write an eval scenario skeleton to evals/scenarios/inbox/"
     )
@@ -194,6 +227,9 @@ def main(argv: list[str] | None = None) -> None:
     setup_logging(get_settings().log_level)
     if args.command == "export-event-schemas":
         export_event_schemas()
+        return
+    if args.command == "publish-test-event":
+        publish_test_event(args.sku, args.date_from, args.date_to, args.reason)
         return
 
     async def run() -> None:

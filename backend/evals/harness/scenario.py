@@ -74,14 +74,19 @@ class Turn(BaseModel):
     user: str | None = None
     decide_pending_action: Literal["confirm", "reject"] | None = None
     autopilot_tick: bool | None = None  # run the Autopilot cutoff scan (spec 05) instead of a chat turn
+    product_unavailable: dict | None = None  # {sku, from?, to?, reason?}: an inbound event from production
 
     @model_validator(mode="after")
     def _one(self) -> "Turn":
-        given = [x for x in (self.user, self.decide_pending_action, self.autopilot_tick) if x is not None]
+        given = [
+            x
+            for x in (self.user, self.decide_pending_action, self.autopilot_tick, self.product_unavailable)
+            if x is not None
+        ]
         if len(given) != 1:
             raise ValueError(
                 "a turn is one of `user: ...`, `decide_pending_action: confirm|reject` or "
-                "`autopilot_tick: true`"
+                "`autopilot_tick: true` or `product_unavailable: {sku}`"
             )
         return self
 
