@@ -240,6 +240,7 @@ export default function AssistantDrawer() {
             actions={s.actions}
             typing={s.sending}
             live={s.live}
+            autopilot={s.conversationKind === 'autopilot'}
           />
         )}
       </Box>

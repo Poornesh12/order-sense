@@ -1,9 +1,10 @@
+import AutoModeRounded from '@mui/icons-material/AutoModeRounded';
 import BuildCircleOutlined from '@mui/icons-material/BuildCircleOutlined';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { Box, Chip, CircularProgress, Stack } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 import type {
@@ -100,6 +101,61 @@ function LiveReply({ live }: { live: LiveTurn }) {
   );
 }
 
+function AutopilotTask({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Box
+      sx={{
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: 2,
+        px: 1.5,
+        py: 1,
+        bgcolor: 'background.paper',
+      }}
+      data-testid="autopilot-task"
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+        <AutoModeRounded sx={{ fontSize: 16, color: 'secondary.main' }} />
+        <Box sx={{ fontSize: 12.5, fontWeight: 700, flexGrow: 1 }}>Autopilot task</Box>
+        <Box
+          component="button"
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          sx={{
+            border: 0,
+            bgcolor: 'transparent',
+            color: 'text.secondary',
+            fontSize: 12,
+            cursor: 'pointer',
+            p: 0,
+          }}
+        >
+          {open ? 'Hide' : 'Show details'}
+        </Box>
+      </Box>
+      <Box
+        sx={{
+          fontSize: 12.5,
+          color: 'text.secondary',
+          whiteSpace: 'pre-wrap',
+          mt: 0.5,
+          ...(open
+            ? {}
+            : {
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }),
+        }}
+      >
+        {text}
+      </Box>
+    </Box>
+  );
+}
+
 function refLink(r: Ref): string | null {
   if (r.type === 'order') return `/orders/${r.key}`;
   if (r.type === 'location') return `/orders/new?location=${r.key}`;
@@ -159,11 +215,14 @@ export default function MessageThread({
   actions,
   typing,
   live = null,
+  autopilot = false,
 }: {
   messages: ChatMessageRow[];
   actions: PendingAction[];
   typing: boolean;
   live?: LiveTurn | null;
+  /** Autopilot conversation: "user" messages are tasks written by OrderSense, not by the person. */
+  autopilot?: boolean;
 }) {
   const end = useRef<HTMLDivElement>(null);
   const items = useMemo(() => buildItems(messages, actions), [messages, actions]);
@@ -182,6 +241,9 @@ export default function MessageThread({
             <PendingActionCard key={item.action.id} action={item.action} />
           );
         const m = item.message;
+        if (m.role === 'user' && autopilot) {
+          return <AutopilotTask key={m.id} text={m.text ?? ''} />;
+        }
         if (m.role === 'user') {
           return (
             <Box

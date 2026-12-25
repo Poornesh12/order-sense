@@ -69,7 +69,7 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
   - [x] 7.4 Tests + eval scenario (substitutes respect menu and location memories)
     - _Requirements: 10.1, 10.2_
 
-- [ ] 8. Checkpoint: enable Autopilot with a 12-hour lead; wait for (or trigger) a tick → notification → batch card. Publish a product-unavailable test event → proposals appear in the Order Builder.
+- [x] 8. Checkpoint (cloud session, stand-in model and frozen clock; repeat with a real model): enable Autopilot with a 12-hour lead; wait for (or trigger) a tick → notification → batch card. Publish a product-unavailable test event → proposals appear in the Order Builder.
 
 - [ ] 9. Long-term memory
   - [ ] 9.1 `memory.py` (save with grounding check and refusal rules, forget, retrieval) + `save_memory` / `forget_memory` tools

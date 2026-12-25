@@ -110,6 +110,7 @@ export interface PendingAction {
 export interface ConversationSummary {
   id: string;
   title: string;
+  kind?: 'chat' | 'autopilot';
   created_at: string;
   updated_at: string;
 }

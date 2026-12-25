@@ -53,7 +53,13 @@ class FeedbackIn(BaseModel):
 
 
 def conversation_out(c: AssistantConversation) -> dict:
-    return {"id": str(c.id), "title": c.title, "created_at": c.created_at, "updated_at": c.updated_at}
+    return {
+        "id": str(c.id),
+        "title": c.title,
+        "kind": c.kind,
+        "created_at": c.created_at,
+        "updated_at": c.updated_at,
+    }
 
 
 async def _own_conversation(db, user, conversation_id: uuid.UUID) -> AssistantConversation:

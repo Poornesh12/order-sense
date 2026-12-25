@@ -141,7 +141,7 @@ function Form({
             sx={{ opacity: enabled ? 1 : 0.45, pointerEvents: enabled ? 'auto' : 'none', mt: 2 }}
           >
             <Divider sx={{ mb: 2.5 }} />
-            <Typography variant="overline" sx={{ color: 'text.secondary' }}>
+            <Typography variant="overline" sx={{ color: 'text.secondary', display: 'block' }}>
               Routes
             </Typography>
             <Stack
@@ -161,7 +161,7 @@ function Form({
                 />
               ))}
             </Stack>
-            <Typography variant="overline" sx={{ color: 'text.secondary' }}>
+            <Typography variant="overline" sx={{ color: 'text.secondary', display: 'block' }}>
               When to act
             </Typography>
             <FormGroup sx={{ mb: 2.5 }}>
@@ -188,7 +188,7 @@ function Form({
                 />
               ))}
             </FormGroup>
-            <Typography variant="overline" sx={{ color: 'text.secondary' }}>
+            <Typography variant="overline" sx={{ color: 'text.secondary', display: 'block' }}>
               Lead time before cutoff: {lead} {lead === 1 ? 'hour' : 'hours'}
             </Typography>
             <Slider

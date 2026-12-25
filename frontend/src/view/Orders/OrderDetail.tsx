@@ -281,7 +281,7 @@ export default function OrderDetail() {
                             : 'secondary.main',
                     }}
                   />
-                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                  <Typography component="div" sx={{ fontWeight: 600, fontSize: 14 }}>
                     {t.label}
                     {t.details?.trigger === 'autopilot' && (
                       <Chip

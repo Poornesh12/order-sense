@@ -18,6 +18,7 @@ export interface AssistantState {
   status: AssistantStatus | null;
   conversations: ConversationSummary[];
   conversationId: string | null;
+  conversationKind: 'chat' | 'autopilot';
   messages: ChatMessageRow[];
   actions: PendingAction[];
   sending: boolean;
@@ -36,6 +37,7 @@ const initialState: AssistantState = {
   status: null,
   conversations: [],
   conversationId: null,
+  conversationKind: 'chat',
   messages: [],
   actions: [],
   sending: false,
@@ -179,6 +181,7 @@ const slice = createSlice({
     },
     startNewChat(state) {
       state.conversationId = null;
+      state.conversationKind = 'chat';
       state.messages = [];
       state.actions = [];
       state.error = null;
@@ -243,6 +246,7 @@ const slice = createSlice({
       .addCase(openConversation.fulfilled, (s, { payload }) => {
         s.loading = false;
         s.conversationId = payload.id;
+        s.conversationKind = payload.kind ?? 'chat';
         s.messages = payload.messages;
         s.actions = payload.pending_actions;
         s.error = null;
