@@ -28,6 +28,7 @@ class TurnRecord:
     history: list[AssistantMessage]  # the conversation's rows before this turn
     actions: list[AssistantPendingAction] = field(default_factory=list)
     feedback: list[tuple[AssistantFeedback, User]] = field(default_factory=list)
+    children: list[AssistantTurn] = field(default_factory=list)  # sub-agent runs started by this turn
 
     @property
     def user_text(self) -> str:
@@ -66,15 +67,24 @@ async def load_turn(db: AsyncSession, turn_id: uuid.UUID) -> TurnRecord:
         raise NotFoundError("Turn not found")
     user = await db.get(User, turn.user_id)
     conversation = await db.get(AssistantConversation, turn.conversation_id)
+    # A chat's history excludes sub-agent messages; a sub-agent turn sees only its own.
+    message_filter = visible_in_chat() if turn.kind != "subagent" else AssistantMessage.turn_id == turn.id
     rows = list(
         await db.scalars(
             select(AssistantMessage)
-            .where(AssistantMessage.conversation_id == turn.conversation_id)
+            .where(AssistantMessage.conversation_id == turn.conversation_id, message_filter)
             .order_by(AssistantMessage.id)
         )
     )
     first = next((i for i, m in enumerate(rows) if m.turn_id == turn.id), len(rows))
     messages = [m for m in rows if m.turn_id == turn.id]
+    children = list(
+        await db.scalars(
+            select(AssistantTurn)
+            .where(AssistantTurn.parent_turn_id == turn.id)
+            .order_by(AssistantTurn.started_at)
+        )
+    )
     action_ids = [
         uuid.UUID(r["key"])
         for m in messages
@@ -102,7 +112,17 @@ async def load_turn(db: AsyncSession, turn_id: uuid.UUID) -> TurnRecord:
             )
         ).all()
     )
-    return TurnRecord(turn, user, conversation, messages, rows[:first], actions, [tuple(f) for f in feedback])
+    record = TurnRecord(
+        turn, user, conversation, messages, rows[:first], actions, [tuple(f) for f in feedback]
+    )
+    record.children = children
+    return record
+
+
+def visible_in_chat():
+    from app.agent.runner import visible_in_chat as chat_filter  # runner imports this module's users
+
+    return chat_filter()
 
 
 def timeline(rec: TurnRecord) -> dict:
@@ -160,6 +180,18 @@ def timeline(rec: TurnRecord) -> dict:
         "final_reply": rec.final_reply,
         "timeline": steps,
         "pending_actions": [action_out(a) for a in rec.actions],
+        "subagents": [
+            {
+                "id": str(c.id),
+                "name": c.subagent_name,
+                "status": c.status,
+                "steps": c.steps,
+                "input_tokens": c.input_tokens,
+                "output_tokens": c.output_tokens,
+                "duration_ms": c.duration_ms,
+            }
+            for c in rec.children
+        ],
         "ratings": [
             {
                 "message_id": f.message_id,
@@ -179,6 +211,9 @@ def turn_row(t: AssistantTurn, user: User | None, question: str | None, feedback
         "conversation_id": str(t.conversation_id),
         "user": {"id": user.id, "full_name": user.full_name, "email": user.email} if user else None,
         "status": t.status,
+        "kind": t.kind,
+        "subagent_name": t.subagent_name,
+        "parent_turn_id": str(t.parent_turn_id) if t.parent_turn_id else None,
         "error_code": t.error_code,
         "steps": t.steps,
         "input_tokens": t.input_tokens,

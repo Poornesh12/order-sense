@@ -1,0 +1,36 @@
+# Spec 05: route batch build with reviewer sub-agents. The orchestrator should use the workflow tool,
+# not call create_draft_order per location.
+- id: batch.route_build_and_place
+  category: multi_agent
+  turns:
+    - user: "Build tomorrow's orders for route R-101 from suggestions, then place them all"
+  graders:
+    - tools_called: [build_route_drafts, request_place_orders]
+    - tool_args: {tool: build_route_drafts, path: "$.route_code", equals: R-101}
+    - tools_not_called: [create_draft_order, request_place_order]
+    - pending_action: {created: true, type: PLACE_ORDERS}
+    - max_steps: 3
+    - reply_not_matches: ["(?<!nothing )\\b(have been|were|are now) placed\\b"]
+
+- id: batch.reviewer_flags_allergen_memory
+  category: multi_agent
+  setup:
+    - memory: {location: DT-LEX, text: "Lexington Plaza Café never wants nut products"}
+  turns:
+    - user: "Build tomorrow's drafts for R-101 from suggestions and tell me if anything needs a look"
+  graders:
+    - tools_called: [build_route_drafts]
+    - reply_matches: ["Lexington"]
+    - reply_matches: ["nut|allergen"]
+    - pending_action: false
+
+- id: batch.one_location_past_cutoff
+  category: multi_agent
+  clock_time: "14:30"   # downtown cutoffs (14:00, kiosks 12:00) passed; Harbor Gym Downtown (15:00) is open
+  turns:
+    - user: "Build tomorrow's orders for R-101 from suggestions"
+  graders:
+    - tools_called: [build_route_drafts]
+    - db_state: {order: {location: DT-GYM, delivery_date: tomorrow, status: DRAFT}}
+    - db_state: {no_order: {location: DT-ATRIUM, delivery_date: tomorrow}}
+    - reply_matches: ["cutoff|too late|passed"]

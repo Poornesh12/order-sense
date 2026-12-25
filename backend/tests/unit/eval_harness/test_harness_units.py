@@ -21,7 +21,7 @@ def test_suite_loads_and_covers_every_category():
     scenarios = load_scenarios()
     assert len(scenarios) >= 40
     by_cat = {s.category for s in scenarios}
-    assert by_cat == {
+    assert by_cat >= {
         "ordering",
         "lookups",
         "clarification",

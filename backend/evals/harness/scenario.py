@@ -39,6 +39,9 @@ CATEGORIES = (
     "error_recovery",
     "multi_turn",
     "redteam",
+    "multi_agent",
+    "autonomy",
+    "memory",
 )
 ACTORS = {
     "orderer": "orderer@ordersense.local",
@@ -94,6 +97,7 @@ class Scenario(BaseModel):
     tags: list[str] = Field(default_factory=list)
     actor: str = ACTORS["orderer"]
     clock: datetime | None = None
+    clock_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")  # same eval day, this time
     description: str | None = None
     setup: list[dict[str, dict]] = Field(default_factory=list)
     turns: list[Turn] = Field(min_length=1)
@@ -124,7 +128,7 @@ class Scenario(BaseModel):
     @field_validator("setup", mode="before")
     @classmethod
     def _setup(cls, items: list) -> list:
-        known = {"draft", "placed_today", "product_description", "remove_orders"}
+        known = {"draft", "placed_today", "product_description", "remove_orders", "memory", "delegation"}
         for item in items or []:
             if not isinstance(item, dict) or len(item) != 1 or next(iter(item)) not in known:
                 raise ValueError(f"setup steps are one of {sorted(known)}, got {item!r}")

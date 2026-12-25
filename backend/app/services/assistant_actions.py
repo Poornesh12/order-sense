@@ -11,14 +11,25 @@ from app.core.config import get_settings
 from app.core.database import transaction
 from app.core.dependencies import CurrentUser
 from app.core.errors_assistant import ActionAlreadyDecidedError, ActionExpiredError, ActionStaleError
-from app.core.errors_ordering import OrderEmptyError, OrderNotDraftError, OrderNotPlacedError
-from app.core.exceptions import AppError, ForbiddenError, NotFoundError
+from app.core.errors_ordering import (
+    OrderEmptyError,
+    OrderNotDraftError,
+    OrderNotPlacedError,
+    VersionConflictError,
+)
+from app.core.exceptions import AppError, ForbiddenError, NotFoundError, ValidationAppError
 from app.core.time import business_tz, now
 from app.models import AssistantConversation, AssistantMessage, AssistantPendingAction, Order
 from app.services import ordering_rules as rules
 from app.services import orders as orders_service
 
-PERMISSION = {"PLACE_ORDER": "order:place", "CANCEL_ORDER": "order:cancel"}
+PERMISSION = {
+    "PLACE_ORDER": "order:place",
+    "CANCEL_ORDER": "order:cancel",
+    "PLACE_ORDERS": "order:place",
+    "UPDATE_DRAFT": "order:edit",
+}
+MAX_BATCH = 30
 
 
 def _summary(order: Order, cutoff_iso: str, reason: str | None) -> dict:
@@ -82,6 +93,75 @@ async def create_pending(
     return action
 
 
+async def create_batch_pending(
+    db: AsyncSession,
+    actor: CurrentUser,
+    conversation_id: uuid.UUID,
+    orders: list[Order],
+    reviews: dict[str, dict] | None = None,
+    trigger: str | None = None,
+) -> AssistantPendingAction:
+    """One confirmation card for several drafts (spec 05, Req 2.6). Each order's current version is stored;
+    nothing is placed until the user confirms."""
+    if not actor.can("order:place"):
+        raise ForbiddenError("Missing permission order:place")
+    if not 1 <= len(orders) <= MAX_BATCH:
+        raise ValidationAppError(f"A batch holds 1 to {MAX_BATCH} orders")
+    problems = []
+    for o in orders:
+        if o.status != "DRAFT":
+            problems.append({"order_number": o.order_number, "problem": f"is {o.status.lower()}"})
+        elif not o.lines:
+            problems.append({"order_number": o.order_number, "problem": "has no lines"})
+        elif orders_service.cutoff_of(o) <= now():
+            problems.append({"order_number": o.order_number, "problem": "cutoff has passed"})
+    if problems:
+        raise ValidationAppError("Some orders can't be placed", {"orders": problems})
+    reviews = reviews or {}
+    items = [
+        {
+            "order_id": str(o.id),
+            "order_number": o.order_number,
+            "order_version": o.version,
+            "location": {"code": o.location.code, "name": o.location.name},
+            "delivery_date": o.delivery_date.isoformat(),
+            "cutoff_at": orders_service.cutoff_of(o).isoformat(),
+            "line_count": len(o.lines),
+            "total_quantity": o.total_quantity,
+            "total_amount": f"{o.total_amount:.2f}",
+            "review": reviews.get(o.order_number, {}).get("review"),
+            "notes": reviews.get(o.order_number, {}).get("notes", [])[:2],
+            "result": None,
+        }
+        for o in sorted(orders, key=lambda o: (o.delivery_date, o.location.name))
+    ]
+    earliest = min(orders_service.cutoff_of(o) for o in orders)
+    ttl = now() + timedelta(minutes=get_settings().assistant_action_ttl_min)
+    async with transaction(db):
+        action = AssistantPendingAction(
+            id=uuid.uuid4(),
+            conversation_id=conversation_id,
+            user_id=actor.id,
+            action_type="PLACE_ORDERS",
+            items=items,
+            params={},
+            summary={
+                "count": len(items),
+                "total_quantity": sum(i["total_quantity"] for i in items),
+                "total_amount": f"{sum(o.total_amount for o in orders):.2f}",
+                "currency": orders[0].currency,
+                "delivery_dates": sorted({i["delivery_date"] for i in items}),
+                "earliest_cutoff_at": earliest.isoformat(),
+                "needs_attention": sum(i["review"] == "needs_attention" for i in items),
+            },
+            status="PENDING",
+            created_by_trigger=trigger,
+            expires_at=earliest if trigger == "autopilot" else min(earliest, ttl),
+        )
+        db.add(action)
+    return action
+
+
 async def _note(db: AsyncSession, conversation_id: uuid.UUID, text: str) -> AssistantMessage:
     msg = AssistantMessage(conversation_id=conversation_id, role="system_note", text=text)
     db.add(msg)
@@ -103,6 +183,13 @@ async def _claim(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) -> 
 
 
 async def confirm(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) -> AssistantPendingAction:
+    kind = await db.scalar(
+        select(AssistantPendingAction.action_type).where(AssistantPendingAction.id == action_id)
+    )
+    if kind == "PLACE_ORDERS":
+        return await _confirm_batch(db, actor, action_id)
+    if kind == "UPDATE_DRAFT":
+        return await _confirm_update(db, actor, action_id)
     # 1) Claim the action (so a double click can't run it twice) and check it is still valid.
     stale = expired = False
     async with transaction(db):
@@ -172,3 +259,60 @@ async def reject(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) -> 
         )
     metrics.PENDING_ACTIONS.labels(action.action_type, "REJECTED").inc()
     return action
+
+
+async def _confirm_batch(
+    db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID
+) -> AssistantPendingAction:
+    """Place each order of a batch in its own transaction, against the version the user saw. Partial
+    success is allowed and reported per order (spec 05, Req 2.7)."""
+    async with transaction(db):
+        action = await _claim(db, actor, action_id)
+        if not actor.can("order:place"):
+            raise ForbiddenError("Missing permission order:place")
+        if now() >= action.expires_at:
+            action.status, action.decided_at = "EXPIRED", now()
+            await _note(db, action.conversation_id, "The batch confirmation expired before it was confirmed.")
+            expired = True
+        else:
+            action.decided_at, expired = now(), False  # claimed
+    if expired:
+        metrics.PENDING_ACTIONS.labels("PLACE_ORDERS", "EXPIRED").inc()
+        raise ActionExpiredError("This confirmation has expired. Ask the assistant to prepare it again.")
+
+    items = [dict(i) for i in action.items or []]
+    for item in items:
+        try:
+            order, _ = await orders_service.place(
+                db, actor, "assistant", uuid.UUID(item["order_id"]), item["order_version"]
+            )
+            item["result"] = {"status": "CONFIRMED", "order_status": order.status}
+        except VersionConflictError:
+            item["result"] = {"status": "STALE", "code": "ACTION_STALE", "message": "changed since prepared"}
+        except AppError as exc:
+            item["result"] = {"status": "FAILED", "code": exc.code, "message": exc.message}
+    placed = [i for i in items if i["result"]["status"] == "CONFIRMED"]
+    status = "CONFIRMED" if len(placed) == len(items) else ("PARTIAL" if placed else "FAILED")
+    lines = [
+        f"{i['order_number']} ({i['location']['name']}): "
+        + ("placed" if i["result"]["status"] == "CONFIRMED" else f"not placed — {i['result']['message']}")
+        for i in items
+    ]
+    async with transaction(db):
+        action = await db.get(AssistantPendingAction, action_id, with_for_update=True)
+        action.items = items
+        action.status = status
+        action.result = {"placed": len(placed), "not_placed": len(items) - len(placed)}
+        await _note(
+            db,
+            action.conversation_id,
+            f"Placed {len(placed)} of {len(items)} orders after your confirmation: " + "; ".join(lines) + ".",
+        )
+    metrics.PENDING_ACTIONS.labels("PLACE_ORDERS", status).inc()
+    return action
+
+
+async def _confirm_update(
+    db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID
+) -> AssistantPendingAction:
+    raise NotImplementedError  # spec 05 task 5

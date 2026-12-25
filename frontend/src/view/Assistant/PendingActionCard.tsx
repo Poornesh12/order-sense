@@ -19,6 +19,7 @@ const STATUS_TEXT: Record<PendingAction['status'], string> = {
   EXPIRED: 'Expired — ask the assistant to prepare it again',
   STALE: 'The order changed since this was prepared — not applied',
   FAILED: 'Could not be completed',
+  PARTIAL: 'Some orders could not be placed',
 };
 
 export default function PendingActionCard({ action }: { action: PendingAction }) {

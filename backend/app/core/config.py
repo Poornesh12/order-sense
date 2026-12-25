@@ -74,6 +74,12 @@ class Settings(BaseSettings):
     assistant_trace_content: bool | None = None  # unset = on in APP_ENV=local only
     otel_exporter_otlp_endpoint: str = ""
     otel_service_name: str = "ordersense-api"
+    # Spec 05: sub-agents and Autopilot.
+    assistant_subagent_concurrency: int = 4
+    autopilot_enabled: bool = True  # global kill switch
+    autopilot_max_steps: int = 6
+    autopilot_turn_token_budget: int = 80_000
+    autopilot_scan_minutes: int = 15
     knowledge_min_similarity: float | None = None  # unset = the embedding preset's measured cutoff
 
     @model_validator(mode="after")

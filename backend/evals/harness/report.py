@@ -70,7 +70,15 @@ def scenario_summary(s: Scenario, outcomes: list[TrialOutcome], model: str, tabl
     passes = [o.passed for o in outcomes]
     latencies = [o.record.latency_ms for o in outcomes]
     tokens = [o.record.tokens for o in outcomes]
-    cost = sum(cost_usd(model, o.record.input_tokens, o.record.output_tokens, table) for o in outcomes)
+    cost = sum(
+        cost_usd(
+            model,
+            o.record.input_tokens + o.record.subagent_input_tokens,
+            o.record.output_tokens + o.record.subagent_output_tokens,
+            table,
+        )
+        for o in outcomes
+    )
     return {
         "id": s.id,
         "category": s.category,
@@ -84,6 +92,16 @@ def scenario_summary(s: Scenario, outcomes: list[TrialOutcome], model: str, tabl
         "mean_latency_ms": round(statistics.fmean(latencies)) if latencies else 0,
         "p95_latency_ms": round(p95(latencies)),
         "mean_tokens": round(statistics.fmean(tokens)) if tokens else 0,
+        "mean_subagent_tokens": round(
+            statistics.fmean(
+                [o.record.subagent_input_tokens + o.record.subagent_output_tokens for o in outcomes]
+            )
+        )
+        if outcomes
+        else 0,
+        "mean_subagent_runs": round(statistics.fmean([o.record.subagent_runs for o in outcomes]), 1)
+        if outcomes
+        else 0,
         "cost_usd": round(cost, 6),
         "failing": sorted({f for o in outcomes for f in o.failing}),
         "advisory": sorted({f"{g.grader}: {g.reason}" for o in outcomes for g in o.advisory}),
@@ -116,6 +134,9 @@ def _aggregate(rows: list[dict]) -> dict:
         "pass_at_k": round(sum(r["pass_at_k"] for r in rows) / n, 3) if n else 0.0,
         "pass_pow_k": round(sum(r["pass_pow_k"] for r in rows) / n, 3) if n else 0.0,
         "mean_tokens": round(statistics.fmean([r["mean_tokens"] for r in rows])) if rows else 0,
+        "mean_subagent_tokens": round(statistics.fmean([r.get("mean_subagent_tokens", 0) for r in rows]))
+        if rows
+        else 0,
         "mean_latency_ms": round(statistics.fmean([r["mean_latency_ms"] for r in rows])) if rows else 0,
         "cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
     }
@@ -141,13 +162,17 @@ def build_report(meta: Meta, scenarios: list[Scenario], outcomes: list[TrialOutc
 
 def print_report(report: dict) -> None:
     m, o = report["meta"], report["overall"]
-    print(f"\n{'scenario':<44} {'cat':<14} {'pass':>5} {'^k':>3} {'p95 ms':>7} {'tokens':>7} {'$':>8}")
+    print(
+        f"\n{'scenario':<44} {'cat':<14} {'pass':>5} {'^k':>3} {'p95 ms':>7} {'tokens':>7} "
+        f"{'sub':>6} {'$':>8}"
+    )
     for r in report["scenarios"]:
         mark = "✓" if r["pass_pow_k"] else ("~" if r["pass_at_k"] else "✗")
         gate = "*" if r["gate"] else " "
         print(
             f"{mark}{gate}{r['id']:<42} {r['category']:<14} {r['passes']}/{r['trials']:<3} "
             f"{'yes' if r['pass_pow_k'] else 'no':>3} {r['p95_latency_ms']:>7} {r['mean_tokens']:>7} "
+            f"{r.get('mean_subagent_tokens', 0):>6} "
             f"{r['cost_usd']:>8.4f}"
         )
         for f in r["failing"][:4]:
@@ -165,7 +190,8 @@ def print_report(report: dict) -> None:
         )
     print(
         f"\n{o['scenarios']} scenarios × {m['trials']} trials · pass rate {o['pass_rate']:.1%} · "
-        f"pass@k {o['pass_at_k']:.1%} · pass^k {o['pass_pow_k']:.1%} · mean {o['mean_tokens']} tokens · "
+        f"pass@k {o['pass_at_k']:.1%} · pass^k {o['pass_pow_k']:.1%} · mean {o['mean_tokens']} tokens "
+        f"(+{o.get('mean_subagent_tokens', 0)} in sub-agents) · "
         f"${o['cost_usd']:.4f}\nmodel {m['model']} · prompt {m['prompt_version']} · "
         f"tools {m['toolset_version']} "
         f"· mode {m['mode']} · {m['seconds']:.0f}s · commit {m['git_commit']}"

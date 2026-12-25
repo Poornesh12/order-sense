@@ -35,5 +35,8 @@ def action_out(a: AssistantPendingAction) -> dict:
         "expires_at": a.expires_at,
         "result": a.result,
         "created_at": a.created_at,
-        "order_id": str(a.order_id),
+        "order_id": str(a.order_id) if a.order_id else None,
+        "items": a.items,
+        "params": a.params if a.action_type == "UPDATE_DRAFT" else None,
+        "created_by_trigger": a.created_by_trigger,
     }

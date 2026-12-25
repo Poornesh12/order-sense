@@ -8,6 +8,7 @@ from app.agent.tools.common import (
     location_ref,
     order_by_number,
     order_detail,
+    order_for_change,
     order_ref,
     parse_date,
 )
@@ -104,7 +105,13 @@ async def create_draft_order(ctx: ToolContext, args: CreateDraftArgs) -> dict:
         loc = await location_by_code(db, ctx, args.location_code)
         lines = [] if args.use_suggestions else [{"sku": x.sku, "quantity": x.quantity} for x in args.lines]
         order = await orders_service.create_draft(
-            db, ctx.actor, "assistant", loc.id, parse_date(args.delivery_date), lines
+            db,
+            ctx.actor,
+            "assistant",
+            loc.id,
+            parse_date(args.delivery_date),
+            lines,
+            autopilot=ctx.trigger == "autopilot",
         )
         if args.use_suggestions:
             order = await orders_service.apply_suggestions(
@@ -137,7 +144,7 @@ Always uses the latest version of the order.""",
 )
 async def update_draft_lines(ctx: ToolContext, args: UpdateLinesArgs) -> dict:
     async with ctx.session() as db:
-        order = await order_by_number(db, ctx, args.order_number)
+        order = await order_for_change(db, ctx, args.order_number)
         current = {line.product.sku.upper(): line.quantity for line in order.lines}
         for change in args.changes:
             sku = change.sku.strip().upper()
@@ -171,7 +178,7 @@ Reports products that were skipped (no longer on the menu) or adjusted to curren
 )
 async def copy_previous_order(ctx: ToolContext, args: CopyArgs) -> dict:
     async with ctx.session() as db:
-        order = await order_by_number(db, ctx, args.order_number)
+        order = await order_for_change(db, ctx, args.order_number)
         source = await order_by_number(db, ctx, args.source_order_number)
         order, report = await orders_service.copy_from(
             db, ctx.actor, "assistant", order.id, order.version, source.id

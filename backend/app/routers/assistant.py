@@ -11,7 +11,7 @@ from app.agent import tasks as agent_tasks
 from app.agent.deps import get_embedding_client, get_llm, get_session_factory
 from app.agent.events import QueueSink
 from app.agent.providers import resolve_llm
-from app.agent.runner import Runner, TurnResult, messages_today, tokens_today
+from app.agent.runner import Runner, TurnResult, messages_today, tokens_today, visible_in_chat
 from app.agent.views import action_out, message_out
 from app.core import metrics
 from app.core.config import get_settings
@@ -108,7 +108,7 @@ async def get_conversation(conversation_id: uuid.UUID, user: User, db: ReadDBSes
     conv = await _own_conversation(db, user, conversation_id)
     messages = await db.scalars(
         select(AssistantMessage)
-        .where(AssistantMessage.conversation_id == conv.id)
+        .where(AssistantMessage.conversation_id == conv.id, visible_in_chat())
         .order_by(AssistantMessage.id)
     )
     actions = await db.scalars(

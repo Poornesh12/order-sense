@@ -14,6 +14,7 @@ import type {
   Ref,
 } from '../../redux/assistantTypes';
 import { brand } from '../../styles/theme';
+import BatchActionCard from './BatchActionCard';
 import FeedbackButtons from './FeedbackButtons';
 import Markdown from './Markdown';
 import PendingActionCard from './PendingActionCard';
@@ -82,7 +83,7 @@ function LiveReply({ live }: { live: LiveTurn }) {
       {live.tools.length > 0 && (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 0.75 }}>
           {live.tools.map((t) => (
-            <ToolChip key={t.callId} label={t.label} status={t.status} />
+            <ToolChip key={t.key} label={t.label} status={t.status} />
           ))}
         </Box>
       )}
@@ -175,7 +176,11 @@ export default function MessageThread({
     <Stack spacing={1.5} sx={{ px: 2, py: 2 }}>
       {items.map((item) => {
         if (item.kind === 'action')
-          return <PendingActionCard key={item.action.id} action={item.action} />;
+          return item.action.action_type === 'PLACE_ORDERS' ? (
+            <BatchActionCard key={item.action.id} action={item.action} />
+          ) : (
+            <PendingActionCard key={item.action.id} action={item.action} />
+          );
         const m = item.message;
         if (m.role === 'user') {
           return (

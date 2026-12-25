@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from loguru import logger
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +49,7 @@ from app.agent.providers import (
     ToolCall,
     chunks_from_response,
 )
+from app.agent.tools.policy import CHAT_POLICY, ToolPolicy
 from app.agent.views import action_out, message_out
 from app.core import metrics
 from app.core.config import get_settings
@@ -68,6 +69,30 @@ from app.models import AssistantConversation, AssistantMessage, AssistantPending
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 STALE_TURN = timedelta(minutes=5)
 FULL_RESULT_WINDOW = 10  # tool results older than the last N messages are summarised
+
+
+@dataclass(frozen=True)
+class TurnConfig:
+    """How a run differs from a plain chat turn (spec 05): kind, tool policy, prompt, limits, trigger."""
+
+    kind: str = "chat"  # chat | subagent | autopilot | mcp
+    policy: ToolPolicy | None = None  # None = CHAT_POLICY
+    system: str | None = None  # replaces the chat system prompt (sub-agents, Autopilot)
+    max_steps: int | None = None  # default ASSISTANT_MAX_STEPS
+    token_budget: int | None = None  # default ASSISTANT_TURN_TOKEN_BUDGET
+    trigger: str | None = None  # "autopilot": audited on every write
+    parent_turn_id: uuid.UUID | None = None
+    subagent_name: str | None = None
+    idempotency_key: str | None = None
+    use_history: bool = True  # False: the model sees only this run's own messages
+
+    @property
+    def effective_policy(self) -> ToolPolicy:
+        return self.policy or CHAT_POLICY
+
+
+class AlreadyRunError(Exception):
+    """A run with the same idempotency key exists (Autopilot)."""
 
 
 @dataclass
@@ -146,6 +171,11 @@ def activity_label(name: str, result: dict | None) -> str:
         "copy_previous_order": "Copied previous order",
         "request_place_order": "Prepared place confirmation",
         "request_cancel_order": "Prepared cancel confirmation",
+        "build_route_drafts": "Built route drafts",
+        "request_place_orders": "Prepared batch confirmation",
+        "propose_draft_update": "Proposed draft changes",
+        "save_memory": "Saved a preference",
+        "forget_memory": "Forgot a preference",
     }
     label = labels.get(name, name)
     if not ok and result:
@@ -182,11 +212,24 @@ async def tokens_today(db: AsyncSession, user_id: int) -> int:
     )
 
 
+def visible_in_chat():
+    """Messages of sub-agent turns are stored in the parent conversation but are not part of the chat."""
+    child_turns = select(AssistantTurn.id).where(AssistantTurn.parent_turn_id.is_not(None))
+    return or_(AssistantMessage.turn_id.is_(None), AssistantMessage.turn_id.not_in(child_turns))
+
+
 class Runner:
-    def __init__(self, session_factory: SessionFactory, llm: LLMClient, embedder: EmbeddingClient | None):
+    def __init__(
+        self,
+        session_factory: SessionFactory,
+        llm: LLMClient,
+        embedder: EmbeddingClient | None,
+        config: TurnConfig | None = None,
+    ):
         self.session = session_factory
         self.llm = llm
         self.embedder = embedder
+        self.config = config or TurnConfig()
         self.settings = get_settings()
 
     async def _save(self, *rows) -> None:
@@ -198,12 +241,19 @@ class Runner:
     ) -> tuple[AssistantTurn, AssistantMessage]:
         """Checks limits, takes the conversation's busy lock (a RUNNING turn row) and stores the user
         message. Raises the API errors (404, 409 busy, 429 limit) before anything is streamed."""
+        cfg = self.config
         async with self.session() as db, transaction(db):
-            conv = await db.get(AssistantConversation, conversation_id, with_for_update=True)
+            conv = await db.get(
+                AssistantConversation, conversation_id, with_for_update=cfg.parent_turn_id is None
+            )
             if conv is None or conv.user_id != actor.id or conv.deleted_at is not None:
                 raise NotFoundError("Conversation not found")
+            if cfg.idempotency_key and await db.scalar(
+                select(AssistantTurn.id).where(AssistantTurn.idempotency_key == cfg.idempotency_key)
+            ):
+                raise AlreadyRunError(cfg.idempotency_key)
             used = await messages_today(db, actor.id)
-            if used >= self.settings.assistant_daily_message_limit:
+            if cfg.kind == "chat" and used >= self.settings.assistant_daily_message_limit:
                 raise AssistantDailyLimitError(
                     "You've reached today's assistant message limit.",
                     {"limit": self.settings.assistant_daily_message_limit, "limit_type": "messages"},
@@ -228,6 +278,10 @@ class Runner:
             conversation_id=conversation_id,
             user_id=actor.id,
             status="RUNNING",
+            kind=cfg.kind,
+            subagent_name=cfg.subagent_name,
+            parent_turn_id=cfg.parent_turn_id,
+            idempotency_key=cfg.idempotency_key,
             model=self.llm.model,
             prompt_version=PROMPT_VERSION,
             toolset_version=tool_registry.TOOLSET_VERSION,
@@ -237,12 +291,14 @@ class Runner:
             async with self.session() as db, transaction(db):
                 db.add(turn)
         except IntegrityError:
+            if cfg.idempotency_key:
+                raise AlreadyRunError(cfg.idempotency_key) from None
             raise ConversationBusyError("The assistant is still working on your previous message.") from None
         user_msg = AssistantMessage(conversation_id=conversation_id, turn_id=turn.id, role="user", text=text)
         async with self.session() as db, transaction(db):
             db.add(user_msg)
             conv = await db.get(AssistantConversation, conversation_id)
-            if conv.title == "New conversation":
+            if conv.title == "New conversation" and cfg.kind == "chat":
                 conv.title = text.strip().replace("\n", " ")[:60].strip()
             conv.updated_at = now()
         return turn, user_msg
@@ -252,7 +308,7 @@ class Runner:
             rows = list(
                 await db.scalars(
                     select(AssistantMessage)
-                    .where(AssistantMessage.conversation_id == conversation_id)
+                    .where(AssistantMessage.conversation_id == conversation_id, visible_in_chat())
                     .order_by(AssistantMessage.id.desc())
                     .limit(self.settings.assistant_history_messages)
                 )
@@ -376,21 +432,49 @@ class Runner:
         return final
 
     async def _loop(
-        self, turn: AssistantTurn, actor: CurrentUser, result: TurnResult, sink: EventSink
+        self,
+        turn: AssistantTurn,
+        actor: CurrentUser,
+        result: TurnResult,
+        sink: EventSink,
+        history: list[ChatMessage] | None = None,
+        start_step: int = 1,
     ) -> None:
-        tools = tool_registry.tools_for(actor)
+        """The agent loop. `history` (when given) is used and extended in place, so a caller can continue
+        a run (sub-agent output repair)."""
+        cfg = self.config
+        policy = cfg.effective_policy
+        tools = tool_registry.tools_for(actor, policy)
         declarations = [t.declaration() for t in tools]
         by_name = {t.name: t for t in tools}
-        system = build_system_prompt(actor, now().astimezone(business_tz()))
-        history = await self._history(turn.conversation_id)
+        system = cfg.system or build_system_prompt(actor, now().astimezone(business_tz()))
+        user_msg = result.messages[0]
+        if history is None:
+            history = (
+                await self._history(turn.conversation_id)
+                if cfg.use_history
+                else [ChatMessage("user", text=user_msg.text)]
+            )
         ctx = tool_registry.ToolContext(
-            self.session, actor, turn.conversation_id, turn.id, request_id_var.get(), self.embedder
+            self.session,
+            actor,
+            turn.conversation_id,
+            turn.id,
+            request_id_var.get(),
+            self.embedder,
+            policy=policy,
+            trigger=cfg.trigger,
+            turn_kind=cfg.kind,
+            llm=self.llm,
+            user_message_id=user_msg.id,
+            user_text=user_msg.text,
         )
         done: list[str] = []
-        budget = self.settings.assistant_turn_token_budget
+        budget = cfg.token_budget or self.settings.assistant_turn_token_budget
         last_input = 0
+        max_steps = cfg.max_steps or self.settings.assistant_max_steps
 
-        for step in range(1, self.settings.assistant_max_steps + 1):
+        for step in range(start_step, max_steps + 1):
             if await self.cancel_requested(turn.id):
                 result.status = "CANCELLED"
                 break
@@ -459,8 +543,9 @@ class Runner:
                 history.append(
                     ChatMessage("tool", tool_call_id=call.id, tool_name=call.name, tool_result=outcome.result)
                 )
-                if outcome.changed_order and outcome.changed_order not in result.changed_orders:
-                    result.changed_orders.append(outcome.changed_order)
+                for number in [outcome.changed_order, *outcome.changed_orders]:
+                    if number and number not in result.changed_orders:
+                        result.changed_orders.append(number)
                 refs.extend(outcome.refs)
                 if outcome.result.get("error", {}).get("code") != "CANCELLED":
                     done.append(activity_label(call.name, outcome.result))

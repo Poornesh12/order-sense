@@ -206,6 +206,7 @@ const slice = createSlice({
           break;
         case 'tool_call_started':
           live.tools.push({
+            key: `${d.step as number}-${d.call_id as string}`,
             callId: d.call_id as string,
             name: d.name as string,
             label: runningLabel(d.name as string),
@@ -213,7 +214,8 @@ const slice = createSlice({
           });
           break;
         case 'tool_call_finished': {
-          const tool = live.tools.find((t) => t.callId === d.call_id);
+          const key = `${d.step as number}-${d.call_id as string}`;
+          const tool = live.tools.find((t) => t.key === key);
           if (tool) {
             tool.status = d.ok ? 'ok' : 'failed';
             tool.label = d.summary as string;
@@ -315,8 +317,12 @@ const slice = createSlice({
       })
       .addCase(decideAction.fulfilled, (s, { payload }) => {
         s.actions = s.actions.map((a) => (a.id === payload.id ? payload : a));
-        if (payload.status === 'CONFIRMED')
-          s.changedOrders[payload.summary.order_number] = Date.now();
+        const t = Date.now();
+        if (payload.items)
+          payload.items
+            .filter((i) => i.result?.status === 'CONFIRMED')
+            .forEach((i) => (s.changedOrders[i.order_number] = t));
+        else if (payload.status === 'CONFIRMED') s.changedOrders[payload.summary.order_number] = t;
       });
   },
 });

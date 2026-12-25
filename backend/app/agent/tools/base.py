@@ -16,6 +16,7 @@ from app.agent.providers import EmbeddingClient, ToolDeclaration
 from app.core.config import get_settings
 from app.core.dependencies import CurrentUser
 from app.core.exceptions import AppError
+from app.services.audit import audit_context
 
 Kind = Literal["read", "write", "confirm"]
 MAX_LIST = 50
@@ -40,6 +41,20 @@ class ToolContext:
     turn_id: uuid.UUID
     request_id: str | None = None
     embedder: EmbeddingClient | None = None
+    # Spec 05
+    policy: Any = None  # ToolPolicy (tools.policy); None = CHAT_POLICY
+    trigger: str | None = None  # None | "autopilot"
+    turn_kind: str = "chat"  # chat | subagent | autopilot | mcp
+    llm: Any = None  # the model client, for tools that start sub-agents
+    user_message_id: int | None = None  # the user message that started this turn (memory provenance)
+    user_text: str | None = None  # its text (memory grounding check)
+    audit: dict | None = None  # extra audit details for every write, e.g. {"client": "mcp", "token_id": 3}
+
+    @property
+    def effective_policy(self):
+        from app.agent.tools.policy import CHAT_POLICY
+
+        return self.policy or CHAT_POLICY
 
 
 class ToolError(Exception):
@@ -61,6 +76,7 @@ class ToolSpec:
     permission: str
     kind: Kind
     handler: Handler = field(compare=False)
+    timeout_s: float | None = None  # overrides ASSISTANT_TOOL_TIMEOUT_S (e.g. tools that run sub-agents)
 
     def declaration(self) -> ToolDeclaration:
         schema = self.args_model.model_json_schema()
@@ -73,19 +89,30 @@ class ToolSpec:
 REGISTRY: dict[str, ToolSpec] = {}
 
 
-def tool(name: str, description: str, args: type[BaseModel], permission: str, kind: Kind):
+def tool(
+    name: str,
+    description: str,
+    args: type[BaseModel],
+    permission: str,
+    kind: Kind,
+    timeout_s: float | None = None,
+):
     def register(handler: Handler) -> Handler:
         if name in REGISTRY:
             raise RuntimeError(f"duplicate tool {name}")
-        REGISTRY[name] = ToolSpec(name, description.strip(), args, permission, kind, handler)
+        REGISTRY[name] = ToolSpec(name, description.strip(), args, permission, kind, handler, timeout_s)
         return handler
 
     return register
 
 
-def tools_for(actor: CurrentUser) -> list[ToolSpec]:
-    """Only the tools whose permission the user has are offered to the model."""
-    return [spec for spec in REGISTRY.values() if actor.can(spec.permission)]
+def tools_for(actor: CurrentUser, policy=None) -> list[ToolSpec]:
+    """The tools offered to the model: the user's permissions first, then the run's tool policy."""
+    return [
+        spec
+        for spec in REGISTRY.values()
+        if actor.can(spec.permission) and (policy is None or policy.allows(spec.name))
+    ]
 
 
 # ---------------------------------------------------------------- results
@@ -116,6 +143,7 @@ class ToolOutcome:
     refs: list[dict]
     duration_ms: int
     changed_order: str | None = None
+    changed_orders: list[str] = field(default_factory=list)
 
 
 def _error(code: str, message: str, details: dict | None = None) -> dict:
@@ -126,9 +154,16 @@ async def execute(spec: ToolSpec, ctx: ToolContext, raw_args: dict) -> ToolOutco
     started = time.perf_counter()
     refs: list[dict] = []
     changed = None
+    changed_many: list[str] = []
     try:
         if not ctx.actor.can(spec.permission):  # defence in depth: never trust the offered list alone
             raise ToolError("FORBIDDEN", f"You don't have permission to use {spec.name}")
+        if not ctx.effective_policy.allows(spec.name):
+            raise ToolError(
+                "POLICY_DENIED",
+                f"{spec.name} is not allowed in this run",
+                {"policy": ctx.effective_policy.name},
+            )
         try:
             args = spec.args_model.model_validate(raw_args or {})
         except ValidationError as exc:
@@ -141,11 +176,17 @@ async def execute(spec: ToolSpec, ctx: ToolContext, raw_args: dict) -> ToolOutco
                     ]
                 },
             ) from None
-        data = await asyncio.wait_for(
-            spec.handler(ctx, args), timeout=get_settings().assistant_tool_timeout_s
-        )
+        extra = {**({"trigger": ctx.trigger} if ctx.trigger else {}), **(ctx.audit or {})}
+        token = audit_context.set(extra or None)
+        try:
+            data = await asyncio.wait_for(
+                spec.handler(ctx, args), timeout=spec.timeout_s or get_settings().assistant_tool_timeout_s
+            )
+        finally:
+            audit_context.reset(token)
         refs = data.pop("_refs", [])
         changed = data.pop("_changed_order", None)
+        changed_many = data.pop("_changed_orders", [])
         result = {"ok": True, **shape_result(data)}
     except ToolError as exc:
         result = _error(exc.code, exc.message, exc.details)
@@ -166,7 +207,7 @@ async def execute(spec: ToolSpec, ctx: ToolContext, raw_args: dict) -> ToolOutco
         args=args_summary(raw_args),
         turn_id=str(ctx.turn_id),
     )
-    return ToolOutcome(result, refs, duration, changed)
+    return ToolOutcome(result, refs, duration, changed, changed_many)
 
 
 def args_summary(args: dict | None) -> str:

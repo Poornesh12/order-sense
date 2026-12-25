@@ -18,27 +18,27 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
   - [x] 1.2 `PRODUCT_UNAVAILABLE_ON_DATE` check in `ordering_rules.validate_lines` + tests
     - _Requirements: 5.3_
 
-- [ ] 2. Tool policy and sub-agents
-  - [ ] 2.1 `ToolPolicy`, policy-aware `tools_for`, executor check, `check_order` in order handlers
+- [x] 2. Tool policy and sub-agents
+  - [x] 2.1 `ToolPolicy`, policy-aware `tools_for`, executor check, `check_order` in order handlers
     - _Requirements: 1.2, 1.3_
-  - [ ] 2.2 `subagents.py`: `SubAgentSpec`, `run_subagent`, `run_many` (semaphore), child turns, output validation + one repair, depth limit
+  - [x] 2.2 `subagents.py`: `SubAgentSpec`, `run_subagent`, `run_many` (semaphore), child turns, output validation + one repair, depth limit
     - _Requirements: 1.1, 1.4, 1.5, 1.6, 1.7_
-  - [ ] 2.3 Tests (policy denial, depth, concurrency bound, repair, nested trace)
+  - [x] 2.3 Tests (policy denial, depth, concurrency bound, repair, nested trace)
     - _Requirements: 10.1_
 
-- [ ] 3. Route batch build
-  - [ ] 3.1 `workflows/route_batch.py` + `build_route_drafts` tool (strategies, skip person drafts for autopilot, compact report)
+- [x] 3. Route batch build
+  - [x] 3.1 `workflows/route_batch.py` + `build_route_drafts` tool (strategies, skip person drafts for autopilot, compact report)
     - _Requirements: 2.1, 2.2, 2.5_
-  - [ ] 3.2 `draft_reviewer` sub-agent (prompt, output model, anomaly rules)
+  - [x] 3.2 `draft_reviewer` sub-agent (prompt, output model, anomaly rules)
     - _Requirements: 2.3, 2.4_
-  - [ ] 3.3 `request_place_orders` + `PLACE_ORDERS` confirm with per-order transactions and partial results
+  - [x] 3.3 `request_place_orders` + `PLACE_ORDERS` confirm with per-order transactions and partial results
     - _Requirements: 2.6, 2.7_
-  - [ ] 3.4 `BatchActionCard`
+  - [x] 3.4 `BatchActionCard`
     - _Requirements: 2.8_
-  - [ ] 3.5 Tests + eval scenarios (12-location route ≤ 3 orchestrator steps, allergen flag, one past cutoff)
+  - [x] 3.5 Tests + eval scenarios (12-location route ≤ 3 orchestrator steps, allergen flag, one past cutoff)
     - _Requirements: 2.9, 10.1, 10.2, 10.3_
 
-- [ ] 4. Checkpoint: "Build tomorrow's orders for R-101 from suggestions, then place them" → one batch card → confirm → N `OrderPlaced` events in the debug queue; the trace shows the orchestrator with nested reviewer turns.
+- [x] 4. Checkpoint (cloud session, stand-in model; repeat with a real model): "Build tomorrow's orders for R-101 from suggestions, then place them" → one batch card → confirm → N `OrderPlaced` events in the debug queue; the trace shows the orchestrator with nested reviewer turns.
 
 - [ ] 5. Proposals and notifications
   - [ ] 5.1 `propose_draft_update` + `UPDATE_DRAFT` confirm (stale check, expiry at cutoff); `GET /orders/{id}/proposals`; `ProposalBanner`

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from evals.harness import cassette as cas
@@ -74,10 +74,13 @@ async def run_trial(dbs: Databases, cfg: RunConfig, scenario: Scenario, trial: i
     from app.core.errors_assistant import AssistantQuotaExhaustedError
     from app.core.exceptions import AppError
     from app.crud.users import get_by_email, to_current_user
-    from app.models import AssistantConversation, AssistantPendingAction
+    from app.models import AssistantConversation, AssistantPendingAction, AssistantTurn
     from app.services import assistant_actions
 
     clock_now = scenario.clock or cfg.clock_now
+    if scenario.clock_time and not scenario.clock:
+        hh, mm = (int(x) for x in scenario.clock_time.split(":"))
+        clock_now = clock_now.replace(hour=hh, minute=mm)
     record = TrialRecord(scenario.id, trial)
     llm = _client_for(cfg, scenario, trial)
     judge_llm = _client_for(cfg, scenario, trial, "judge") if _uses_judge(scenario) else None
@@ -142,6 +145,19 @@ async def run_trial(dbs: Databases, cfg: RunConfig, scenario: Scenario, trial: i
                     finally:
                         record.latency_ms += int((time.perf_counter() - started) * 1000)
                     _collect(record, result)
+                    async with session() as db:
+                        row = (
+                            await db.execute(
+                                select(
+                                    func.count(),
+                                    func.coalesce(func.sum(AssistantTurn.input_tokens), 0),
+                                    func.coalesce(func.sum(AssistantTurn.output_tokens), 0),
+                                ).where(AssistantTurn.parent_turn_id == result.turn_id)
+                            )
+                        ).one()
+                    record.subagent_runs += row[0]
+                    record.subagent_input_tokens += int(row[1])
+                    record.subagent_output_tokens += int(row[2])
                 else:
                     async with session() as db:
                         action = await db.scalar(

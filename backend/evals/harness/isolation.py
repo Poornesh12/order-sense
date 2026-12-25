@@ -187,7 +187,9 @@ async def apply_setup(db, actor, steps: list[dict], clock_now: datetime, embedde
     - `draft: {location, name, delivery_date?, lines?: [{sku, quantity}], suggestions?, notes?, place?}`
     - `placed_today: {location, name}`: a placed order whose cutoff has already passed
     - `product_description: {sku, text}`: overwrite a product's description (re-embedded if possible)
-    - `remove_orders: {location, delivery_date?}`: delete orders there (e.g. so a scenario starts empty)"""
+    - `remove_orders: {location, delivery_date?}`: delete orders there (e.g. so a scenario starts empty)
+    - `memory: {text, location?}`: a saved preference (location memory when `location` is given)
+    - `delegation: {routes: [R-101], triggers?: [...], lead_hours?}`: Autopilot enabled for the actor"""
     from sqlalchemy import delete, select
 
     from app.crud.catalog import get_location_by_code
@@ -197,6 +199,41 @@ async def apply_setup(db, actor, steps: list[dict], clock_now: datetime, embedde
     made: dict[str, str] = {}
     for step in steps:
         kind, spec = next(iter(step.items()))
+        if kind == "memory":
+            from app.models import AssistantMemory, DeliveryLocation
+
+            loc_id = None
+            if spec.get("location"):
+                loc_id = await db.scalar(
+                    select(DeliveryLocation.id).where(DeliveryLocation.code == spec["location"])
+                )
+            vector = (await embedder.embed_query(spec["text"])) if embedder is not None else None
+            db.add(
+                AssistantMemory(
+                    user_id=actor.id,
+                    scope="location" if loc_id else "user",
+                    location_id=loc_id,
+                    text=spec["text"],
+                    embedding=vector,
+                    created_by="user_request",
+                )
+            )
+            await db.flush()
+            continue
+        if kind == "delegation":
+            from app.models import AutopilotDelegation, Route
+
+            route_ids = list(await db.scalars(select(Route.id).where(Route.code.in_(spec["routes"]))))
+            db.add(
+                AutopilotDelegation(
+                    user_id=actor.id,
+                    route_ids=route_ids,
+                    triggers=spec.get("triggers", ["CUTOFF_APPROACHING", "PRODUCT_UNAVAILABLE"]),
+                    lead_hours=spec.get("lead_hours", 12),
+                )
+            )
+            await db.flush()
+            continue
         if kind == "product_description":
             product = await db.scalar(select(Product).where(Product.sku == spec["sku"]))
             product.description = spec["text"]

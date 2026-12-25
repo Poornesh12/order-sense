@@ -87,7 +87,9 @@ def test_tools_filtered_by_permission():
     names = {s.name for s in registry.tools_for(user({"catalog:view", "assistant:use"}))}
     assert "search_products" in names and "search_knowledge_base" in names
     assert not names & {"create_draft_order", "request_place_order", "get_order_insights"}
-    assert len(registry.tools_for(user({p.permission for p in registry.REGISTRY.values()}))) == 15
+    assert len(registry.tools_for(user({p.permission for p in registry.REGISTRY.values()}))) == len(
+        registry.REGISTRY
+    )
 
 
 def test_every_tool_declaration_is_valid_json_schema_without_titles():

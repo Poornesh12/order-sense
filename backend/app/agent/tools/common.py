@@ -32,6 +32,13 @@ async def order_by_number(db: AsyncSession, ctx: ToolContext, number: str) -> Or
     return order
 
 
+async def order_for_change(db: AsyncSession, ctx: ToolContext, number: str) -> Order:
+    """An order this run may change: in the user's scope AND allowed by the run's tool policy."""
+    order = await order_by_number(db, ctx, number)
+    ctx.effective_policy.check_order(order)
+    return order
+
+
 def location_ref(loc: DeliveryLocation) -> dict:
     return {"type": "location", "code": loc.code, "label": loc.name, "key": str(loc.id)}
 

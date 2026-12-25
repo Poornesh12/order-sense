@@ -230,3 +230,26 @@ view/Orders/Timeline                    "Autopilot" badge on autopilot events
   them (copy-from reports them as skipped) instead of failing.
 - **Notifications** have a nullable unique `dedupe_key` (one reminder per batch action, one notification
   per Autopilot run).
+- **Runner config:** `TurnConfig` (kind, policy, system prompt, max steps, token budget, trigger, parent
+  turn, sub-agent name, idempotency key, `use_history`) replaces separate runner classes. The chat busy
+  lock (`ux_assistant_turns_running`) now covers only top-level turns (`parent_turn_id IS NULL`), so
+  sub-agents can run while their parent holds the conversation. Sub-agent messages are hidden from the
+  chat (`runner.visible_in_chat()`) and from the parent's history; the admin timeline lists them as
+  `subagents`.
+- **Policy plumbing:** `ToolContext` gained `policy`, `trigger`, `turn_kind`, `llm`, `user_message_id`,
+  `user_text` and `audit`. The executor sets an audit context var so every audit row written during a
+  tool call carries `trigger: autopilot` / `client: mcp`. `order_for_change` applies `check_order` in
+  every order-changing and confirm tool. `ToolSpec.timeout_s` lets `build_route_drafts` run longer than
+  the default 15 s.
+- **Sub-agent output:** "structured output" is requested in the prompt and validated with Pydantic; one
+  repair call (no tools) follows a validation error. Providers' native JSON modes aren't used.
+- **Reviewer facts in code:** the unusual-quantity (> 50 % off the same-weekday average), allergen vs.
+  location memory and adjacent-closure checks are computed by code and given to the reviewer; a draft
+  with a code-detected anomaly the reviewer didn't fix is reported as `needs_attention` even if the model
+  said `ok`.
+- **Existing drafts:** the batch keeps any existing draft that has lines (a person's work is never
+  overwritten) and only fills empty ones. Autopilot additionally skips drafts it didn't create.
+- **Batch confirmation:** chat batches expire at min(15 min, earliest cutoff); Autopilot batches at the
+  earliest cutoff. Per-order results are stored in `items[].result`; the system note lists them.
+- **Eval additions:** categories `multi_agent`, `autonomy`, `memory`; setup steps `memory` and
+  `delegation`; `clock_time` (same eval day, another time); reports show sub-agent tokens separately.

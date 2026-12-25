@@ -15,6 +15,11 @@ const RUNNING: Record<string, string> = {
   copy_previous_order: 'Copying previous order',
   request_place_order: 'Preparing confirmation',
   request_cancel_order: 'Preparing confirmation',
+  build_route_drafts: 'Building route drafts',
+  request_place_orders: 'Preparing batch confirmation',
+  propose_draft_update: 'Proposing draft changes',
+  save_memory: 'Saving preference',
+  forget_memory: 'Forgetting preference',
 };
 
 export function runningLabel(tool: string): string {

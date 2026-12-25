@@ -210,6 +210,7 @@ async def create_draft(
     delivery_date: date,
     lines: list[dict] | None = None,
     notes: str | None = None,
+    autopilot: bool = False,
 ) -> Order:
     _need(actor, "order:edit")
     try:
@@ -232,6 +233,7 @@ async def create_draft(
                 delivery_date=delivery_date,
                 status="DRAFT",
                 notes=notes,
+                created_by_autopilot=autopilot,
                 created_by=actor.id,
                 created_source=source,
                 updated_by=actor.id,

@@ -89,7 +89,7 @@ class AssistantTurn(Base):
             "ux_assistant_turns_running",
             "conversation_id",
             unique=True,
-            postgresql_where=sql_text("status = 'RUNNING'"),
+            postgresql_where=sql_text("status = 'RUNNING' AND parent_turn_id IS NULL"),
         ),
         Index("ix_assistant_turns_user_started", "user_id", "started_at"),
         CheckConstraint("kind IN ('chat', 'subagent', 'autopilot', 'mcp')", name="kind_valid"),

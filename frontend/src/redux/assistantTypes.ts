@@ -21,6 +21,8 @@ export interface ChatMessageRow {
 
 /** A tool call shown live while a streamed turn runs. */
 export interface LiveTool {
+  /** step + call id: providers may reuse call ids across steps. */
+  key: string;
   callId: string;
   name: string;
   label: string;
@@ -46,15 +48,50 @@ export interface ActionSummary {
   reason: string | null;
 }
 
+export interface BatchItem {
+  order_id: string;
+  order_number: string;
+  order_version: number;
+  location: { code: string; name: string };
+  delivery_date: string;
+  cutoff_at: string;
+  line_count: number;
+  total_quantity: number;
+  total_amount: string;
+  review: 'ok' | 'adjusted' | 'needs_attention' | 'not_reviewed' | null;
+  notes: string[];
+  result: { status: 'CONFIRMED' | 'STALE' | 'FAILED'; code?: string; message?: string } | null;
+}
+
+export interface BatchSummary {
+  count: number;
+  total_quantity: number;
+  total_amount: string;
+  currency: string;
+  delivery_dates: string[];
+  earliest_cutoff_at: string;
+  needs_attention: number;
+}
+
 export interface PendingAction {
   id: string;
-  action_type: 'PLACE_ORDER' | 'CANCEL_ORDER';
-  status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'EXPIRED' | 'STALE' | 'FAILED';
+  action_type: 'PLACE_ORDER' | 'CANCEL_ORDER' | 'PLACE_ORDERS' | 'UPDATE_DRAFT';
+  status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'EXPIRED' | 'STALE' | 'FAILED' | 'PARTIAL';
+  /** ActionSummary for single-order actions; BatchSummary for PLACE_ORDERS. */
   summary: ActionSummary;
   expires_at: string;
-  result: { code?: string; message?: string; order_number?: string; status?: string } | null;
+  result: {
+    code?: string;
+    message?: string;
+    order_number?: string;
+    status?: string;
+    placed?: number;
+    not_placed?: number;
+  } | null;
   created_at: string;
-  order_id: string;
+  order_id: string | null;
+  items?: BatchItem[] | null;
+  created_by_trigger?: string | null;
 }
 
 export interface ConversationSummary {
