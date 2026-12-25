@@ -43,6 +43,7 @@ import { toApiError, type ApiError, type Envelope, type PageResult } from '../..
 import api from '../../utils/axiosInstance';
 import { formatCutoff, formatDate, formatMoney, timeLeft } from '../../utils/format';
 import QtyInput from './QtyInput';
+import ProposalBanner from './ProposalBanner';
 
 type Quantities = Record<number, string>;
 
@@ -319,6 +320,7 @@ function Editor({ order, menu, suggestions, onSaved, onReload }: EditorProps) {
           The assistant changed this order — reload? Your unsaved edits here will be discarded.
         </Alert>
       )}
+      <ProposalBanner orderId={order.id} dirty={dirty} onApplied={onReload} />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}

@@ -253,10 +253,13 @@ async def reject(db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID) -> 
     async with transaction(db):
         action = await _claim(db, actor, action_id)
         action.status, action.decided_at = "REJECTED", now()
-        verb = "placing" if action.action_type == "PLACE_ORDER" else "cancelling"
-        await _note(
-            db, action.conversation_id, f"You rejected {verb} order {action.summary['order_number']}."
-        )
+        what = {
+            "PLACE_ORDER": f"placing order {action.summary.get('order_number')}",
+            "CANCEL_ORDER": f"cancelling order {action.summary.get('order_number')}",
+            "PLACE_ORDERS": f"placing {action.summary.get('count')} orders",
+            "UPDATE_DRAFT": f"the proposed changes to {action.summary.get('order_number')}",
+        }[action.action_type]
+        await _note(db, action.conversation_id, f"You rejected {what}.")
     metrics.PENDING_ACTIONS.labels(action.action_type, "REJECTED").inc()
     return action
 
@@ -312,7 +315,146 @@ async def _confirm_batch(
     return action
 
 
+# ---------------------------------------------------------------- proposals (spec 05, Req 6)
+
+
+def proposed_lines(order: Order, changes: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Apply `changes` ({sku, quantity}; 0 removes) to the order's lines. Returns (new lines, diff)."""
+    current = {line.product.sku.upper(): (line.product.name, line.quantity) for line in order.lines}
+    new = {sku: qty for sku, (_, qty) in current.items()}
+    for change in changes:
+        new[change["sku"].strip().upper()] = int(change["quantity"])
+    diff = [
+        {
+            "sku": sku,
+            "name": current.get(sku, (change_name(changes, sku), 0))[0],
+            "from": current.get(sku, (None, 0))[1],
+            "to": qty,
+        }
+        for sku, qty in new.items()
+        if qty != current.get(sku, (None, 0))[1]
+    ]
+    return [{"sku": sku, "quantity": q} for sku, q in new.items() if q], diff
+
+
+def change_name(changes: list[dict], sku: str) -> str:
+    return next((c.get("name") or sku for c in changes if c["sku"].strip().upper() == sku), sku)
+
+
+async def create_proposal(
+    db: AsyncSession,
+    actor: CurrentUser,
+    conversation_id: uuid.UUID,
+    order: Order,
+    changes: list[dict],
+    rationale: str,
+    trigger: str | None = None,
+) -> AssistantPendingAction:
+    """A suggested set of line changes the user can apply with one click. Changes nothing now. For a placed
+    order it is advice only: a person has to cancel and re-place (Autopilot never cancels)."""
+    if not actor.can("order:edit"):
+        raise ForbiddenError("Missing permission order:edit")
+    if order.status not in ("DRAFT", "PLACED"):
+        raise OrderNotDraftError(f"Order {order.order_number} is {order.status.lower()}")
+    rules.check_before_cutoff(order.location, order.delivery_date, now(), business_tz())
+    lines, diff = proposed_lines(order, changes)
+    if not diff:
+        raise ValidationAppError("The proposal doesn't change anything")
+    from app.services import catalog
+
+    menu = await catalog.menu_map(db, order.location, order.delivery_date)
+    validated = rules.validate_lines(
+        [rules.LineInput(sku=x["sku"], quantity=x["quantity"]) for x in lines], menu
+    )
+    by_sku = {m.sku.upper(): m for m in menu.values()}
+    for d in diff:
+        if d["sku"] in by_sku:
+            d["name"] = by_sku[d["sku"]].name
+    manual = order.status == "PLACED"
+    cutoff = orders_service.cutoff_of(order)
+    total = sum((v.line_amount for v in validated), start=0)
+    async with transaction(db):
+        action = AssistantPendingAction(
+            id=uuid.uuid4(),
+            conversation_id=conversation_id,
+            user_id=actor.id,
+            action_type="UPDATE_DRAFT",
+            order_id=order.id,
+            order_version=order.version,
+            params={"changes": changes, "rationale": rationale, "manual": manual},
+            summary={
+                "order_number": order.order_number,
+                "order_status": order.status,
+                "location": {"code": order.location.code, "name": order.location.name},
+                "delivery_date": order.delivery_date.isoformat(),
+                "cutoff_at": cutoff.isoformat(),
+                "rationale": rationale,
+                "diff": diff,
+                "manual": manual,
+                "total_before": f"{order.total_amount:.2f}",
+                "total_after": f"{total:.2f}",
+                "currency": order.currency,
+            },
+            status="PENDING",
+            created_by_trigger=trigger,
+            expires_at=cutoff,  # Req 6.4: proposals expire at the order's cutoff
+        )
+        db.add(action)
+    metrics.PENDING_ACTIONS.labels("UPDATE_DRAFT", "created").inc()
+    return action
+
+
 async def _confirm_update(
     db: AsyncSession, actor: CurrentUser, action_id: uuid.UUID
 ) -> AssistantPendingAction:
-    raise NotImplementedError  # spec 05 task 5
+    """Apply a proposal to the exact version it was made for (stale → ACTION_STALE, as in spec 03)."""
+    async with transaction(db):
+        action = await _claim(db, actor, action_id)
+        if not actor.can("order:edit"):
+            raise ForbiddenError("Missing permission order:edit")
+        order = await db.get(Order, action.order_id)
+        number = action.summary["order_number"]
+        outcome = None
+        if now() >= action.expires_at:
+            action.status, action.decided_at, outcome = "EXPIRED", now(), "expired"
+            await _note(db, action.conversation_id, f"The proposal for {number} expired at the cutoff.")
+        elif action.params.get("manual") or (order is not None and order.status != "DRAFT"):
+            action.status, action.decided_at, outcome = "FAILED", now(), "manual"
+            action.result = {
+                "code": "ORDER_NOT_DRAFT",
+                "message": "Placed orders must be changed by a person.",
+            }
+        elif order is None or order.version != action.order_version:
+            action.status, action.decided_at, outcome = "STALE", now(), "stale"
+            await _note(
+                db, action.conversation_id, f"{number} changed after the proposal was made; not applied."
+            )
+        else:
+            action.decided_at = now()
+    if outcome:
+        metrics.PENDING_ACTIONS.labels("UPDATE_DRAFT", action.status).inc()
+        if outcome == "expired":
+            raise ActionExpiredError("This proposal has expired.")
+        if outcome == "stale":
+            raise ActionStaleError("The order changed since this proposal was made. Review it again.")
+        raise OrderNotDraftError(
+            f"{number} is placed: cancel and re-place it yourself if you want these changes."
+        )
+    lines, _ = proposed_lines(order, action.params["changes"])
+    try:
+        order = await orders_service.replace_lines(
+            db, actor, "assistant", order.id, action.order_version, lines
+        )
+    except AppError as exc:
+        async with transaction(db):
+            action = await db.get(AssistantPendingAction, action_id, with_for_update=True)
+            action.status, action.result = "FAILED", {"code": exc.code, "message": exc.message}
+        metrics.PENDING_ACTIONS.labels("UPDATE_DRAFT", "FAILED").inc()
+        raise
+    async with transaction(db):
+        action = await db.get(AssistantPendingAction, action_id, with_for_update=True)
+        action.status = "CONFIRMED"
+        action.result = {"order_number": number, "status": order.status, "version": order.version}
+        await _note(db, action.conversation_id, f"The proposed changes to {number} were applied.")
+    metrics.PENDING_ACTIONS.labels("UPDATE_DRAFT", "CONFIRMED").inc()
+    return action

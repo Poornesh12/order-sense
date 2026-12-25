@@ -253,3 +253,11 @@ view/Orders/Timeline                    "Autopilot" badge on autopilot events
   earliest cutoff. Per-order results are stored in `items[].result`; the system note lists them.
 - **Eval additions:** categories `multi_agent`, `autonomy`, `memory`; setup steps `memory` and
   `delegation`; `clock_time` (same eval day, another time); reports show sub-agent tokens separately.
+- **Proposals:** `UPDATE_DRAFT` actions store `params.changes` ({sku, quantity}; 0 removes) and a
+  summary with a before → after `diff` and totals. The resulting lines are validated when the proposal is
+  made (so a bad substitute fails at once, not at Apply). Proposals on a PLACED order are allowed as advice
+  (`manual: true`) and can't be applied. A proposal may target a person's draft even under the Autopilot
+  policy (it changes nothing by itself). `GET /orders/{id}/proposals` returns the current user's open
+  proposals for that order.
+- **Notifications:** the bell polls `GET /notifications` every 60 s (SSE push is not used: the stream is
+  per turn, not a session channel).

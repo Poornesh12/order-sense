@@ -10,6 +10,8 @@ When you change a tool's description or schema, or add or remove a tool, the uni
 
 ## Versions
 
+- `0c69fc803b9c` (2026-12-25): spec 05: `propose_draft_update` (suggested line changes the user
+  applies or dismisses).
 - `f1b2d8984da2` (2026-12-25): spec 05: `build_route_drafts` (route batch with reviewer sub-agents) and
   `request_place_orders` (one card for several drafts).
 - `24a6a48e791b` (2026-12-24): baseline: the 15 tools from spec 03.

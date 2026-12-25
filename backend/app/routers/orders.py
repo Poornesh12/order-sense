@@ -70,6 +70,30 @@ async def get_order(order_id: uuid.UUID, actor: Viewer, db: ReadDBSessionDep):
     return ok(order_out(await svc.view(db, actor, await svc.get(db, actor, order_id))))
 
 
+@router.get("/{order_id}/proposals")
+async def get_proposals(order_id: uuid.UUID, actor: Viewer, db: ReadDBSessionDep):
+    """Open draft-change proposals for this order addressed to the current user (spec 05, Req 6.3)."""
+    from sqlalchemy import select
+
+    from app.agent.views import action_out
+    from app.core.time import now
+    from app.models import AssistantPendingAction
+
+    order = await svc.get(db, actor, order_id)  # scope check
+    rows = await db.scalars(
+        select(AssistantPendingAction)
+        .where(
+            AssistantPendingAction.order_id == order.id,
+            AssistantPendingAction.action_type == "UPDATE_DRAFT",
+            AssistantPendingAction.status == "PENDING",
+            AssistantPendingAction.user_id == actor.id,
+            AssistantPendingAction.expires_at > now(),
+        )
+        .order_by(AssistantPendingAction.created_at.desc())
+    )
+    return ok({"items": [action_out(a) for a in rows]})
+
+
 @router.get("/{order_id}/timeline")
 async def get_timeline(order_id: uuid.UUID, actor: Viewer, db: ReadDBSessionDep):
     return ok(await timeline(db, actor, order_id))

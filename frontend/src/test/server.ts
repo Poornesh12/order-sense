@@ -65,6 +65,8 @@ export const server = setupServer(
   http.get(`${API}/orders`, () => ok(emptyPage)),
   http.get(`${API}/alerts`, () => ok(emptyPage)),
   http.get(`${API}/routes`, () => ok(emptyPage)),
+  http.get(`${API}/notifications`, () => ok({ ...emptyPage, unread: 0 })),
+  http.get(`${API}/orders/:id/proposals`, () => ok({ items: [] })),
 );
 
 const encoder = new TextEncoder();

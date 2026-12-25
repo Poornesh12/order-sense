@@ -73,6 +73,19 @@ export interface BatchSummary {
   needs_attention: number;
 }
 
+export interface ProposalSummary {
+  order_number: string;
+  order_status: string;
+  location: { code: string; name: string };
+  delivery_date: string;
+  cutoff_at: string;
+  rationale: string;
+  diff: { sku: string; name: string; from: number; to: number }[];
+  manual: boolean;
+  total_before: string;
+  total_after: string;
+}
+
 export interface PendingAction {
   id: string;
   action_type: 'PLACE_ORDER' | 'CANCEL_ORDER' | 'PLACE_ORDERS' | 'UPDATE_DRAFT';

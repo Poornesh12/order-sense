@@ -21,6 +21,7 @@ from app.routers import (
     catalog,
     health,
     insights,
+    notifications,
     orders,
     routes,
 )
@@ -65,6 +66,7 @@ def create_app() -> FastAPI:
         orders,
         insights,
         alerts,
+        notifications,
         assistant,
         admin_users,
         admin_events,

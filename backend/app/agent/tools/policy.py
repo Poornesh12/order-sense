@@ -23,8 +23,9 @@ class ToolPolicy:
     def allows(self, tool: str) -> bool:
         return self.allowed_tools is None or tool in self.allowed_tools
 
-    def check_order(self, order) -> None:
-        """Raise POLICY_DENIED if this run may not change `order`."""
+    def check_order(self, order, proposal: bool = False) -> None:
+        """Raise POLICY_DENIED if this run may not change `order`. A proposal changes nothing by itself,
+        so it may target a person's draft (only_autopilot_drafts doesn't apply)."""
         if self.allowed_order_numbers is not None and order.order_number.upper() not in {
             n.upper() for n in self.allowed_order_numbers
         }:
@@ -33,7 +34,7 @@ class ToolPolicy:
                 f"This run may only change {', '.join(sorted(self.allowed_order_numbers))}.",
                 {"order_number": order.order_number, "policy": self.name},
             )
-        if self.only_autopilot_drafts and not order.created_by_autopilot:
+        if self.only_autopilot_drafts and not order.created_by_autopilot and not proposal:
             raise ToolError(
                 "POLICY_DENIED",
                 f"{order.order_number} was made by a person; Autopilot may only propose changes to it.",

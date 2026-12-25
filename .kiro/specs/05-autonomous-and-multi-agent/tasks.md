@@ -40,12 +40,12 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
 
 - [x] 4. Checkpoint (cloud session, stand-in model; repeat with a real model): "Build tomorrow's orders for R-101 from suggestions, then place them" → one batch card → confirm → N `OrderPlaced` events in the debug queue; the trace shows the orchestrator with nested reviewer turns.
 
-- [ ] 5. Proposals and notifications
-  - [ ] 5.1 `propose_draft_update` + `UPDATE_DRAFT` confirm (stale check, expiry at cutoff); `GET /orders/{id}/proposals`; `ProposalBanner`
+- [x] 5. Proposals and notifications
+  - [x] 5.1 `propose_draft_update` + `UPDATE_DRAFT` confirm (stale check, expiry at cutoff); `GET /orders/{id}/proposals`; `ProposalBanner`
     - _Requirements: 6.1, 6.2, 6.3, 6.4_
-  - [ ] 5.2 Notifications service, endpoints, `NotificationBell`
+  - [x] 5.2 Notifications service, endpoints, `NotificationBell`
     - _Requirements: 7.1, 7.2_
-  - [ ] 5.3 Tests
+  - [x] 5.3 Tests
 
 - [ ] 6. Autopilot (scheduled)
   - [ ] 6.1 Delegation model, `/me/autopilot` endpoints, Settings → Autopilot, audit

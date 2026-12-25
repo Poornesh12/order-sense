@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import ColorModeToggle from '../../components/ColorModeToggle';
+import NotificationBell from '../../components/NotificationBell';
 import RoleChip from '../../components/RoleChip';
 import UserAvatar from '../../components/UserAvatar';
 import { useAppDispatch, useCan, useCurrentUser } from '../../hooks/store';
@@ -73,6 +74,7 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
             Assistant
           </Button>
         )}
+        <NotificationBell />
         <ColorModeToggle />
         <ButtonBase
           onClick={(e) => setAnchor(e.currentTarget)}
