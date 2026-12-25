@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -280,7 +281,18 @@ export default function OrderDetail() {
                             : 'secondary.main',
                     }}
                   />
-                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{t.label}</Typography>
+                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                    {t.label}
+                    {t.details?.trigger === 'autopilot' && (
+                      <Chip
+                        size="small"
+                        label="Autopilot"
+                        color="secondary"
+                        variant="outlined"
+                        sx={{ ml: 1, height: 20, fontSize: 11.5 }}
+                      />
+                    )}
+                  </Typography>
                   <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
                     {formatDateTime(t.at)}
                     {t.user && ` · ${t.user}`}

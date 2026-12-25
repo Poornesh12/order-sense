@@ -43,6 +43,7 @@ export const urls = {
   orderLines: (id: string) => `/orders/${id}/lines`,
   orderTimeline: (id: string) => `/orders/${id}/timeline`,
   orderProposals: (id: string) => `/orders/${id}/proposals`,
+  meAutopilot: () => '/me/autopilot',
   notifications: () => '/notifications',
   notificationRead: (id: number) => `/notifications/${id}/read`,
   notificationsReadAll: () => '/notifications/read-all',

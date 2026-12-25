@@ -125,6 +125,20 @@ async def run_trial(dbs: Databases, cfg: RunConfig, scenario: Scenario, trial: i
                 "today": resolve_date("today", clock_now).isoformat(),
             }
             for turn in scenario.turns:
+                if turn.autopilot_tick:
+                    from app.agent.autopilot import scheduler
+
+                    started = time.perf_counter()
+                    async with engine.connect() as lock_conn:
+                        tick = await scheduler.tick(session, lock_conn, llm, cfg.embedder)
+                    record.latency_ms += int((time.perf_counter() - started) * 1000)
+                    record.transcript.append(
+                        {"role": "system", "text": f"autopilot tick: {len(tick.runs)} run(s)"}
+                    )
+                    for outcome in tick.runs:
+                        if outcome.result is not None:
+                            _collect(record, outcome.result)
+                    continue
                 if turn.user is not None:
                     text = turn.user.format(**values)
                     record.transcript.append({"role": "user", "text": text})

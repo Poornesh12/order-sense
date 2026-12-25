@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import ChangePassword from '../Account/ChangePassword';
 import EventsPage from '../Admin/Events/EventsPage';
+import AutopilotSettings from '../Settings/AutopilotSettings';
 import AssistantTurnsPage from '../Admin/AssistantTurns/AssistantTurnsPage';
 import TurnDetailPage from '../Admin/AssistantTurns/TurnDetailPage';
 import KnowledgeBasePage from '../Admin/KnowledgeBase/KnowledgeBasePage';
@@ -109,6 +110,14 @@ export function buildRoutes() {
           ),
         },
         { path: 'account/password', element: <ChangePassword /> },
+        {
+          path: 'settings/autopilot',
+          element: (
+            <ProtectedRoute permission="order:edit">
+              <AutopilotSettings />
+            </ProtectedRoute>
+          ),
+        },
         { path: 'admin', element: <Navigate to="/admin/users" replace /> },
         { path: '*', element: <PageNotFound /> },
       ],

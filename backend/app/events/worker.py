@@ -110,6 +110,7 @@ async def run() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
     logger.info("outbox publisher started", bus=settings.event_bus_name)
+    autopilot_task = asyncio.create_task(autopilot_loop(manager, stop))
     while not stop.is_set():
         try:
             async with manager.session() as db:
@@ -120,8 +121,33 @@ async def run() -> None:
         if handled == 0:  # nothing due: sleep (but wake immediately on shutdown)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=settings.outbox_poll_seconds)
+    await autopilot_task
     await manager.close()
     logger.info("outbox publisher stopped")
+
+
+async def autopilot_loop(manager: DatabaseSessionManager, stop: asyncio.Event) -> None:
+    """Spec 05: the cutoff-approaching scan every AUTOPILOT_SCAN_MINUTES (needs a configured model)."""
+    from app.agent.autopilot import scheduler
+    from app.agent.providers import create_llm, get_embedder, resolve_llm
+
+    settings = get_settings()
+    config = resolve_llm()
+    if not settings.autopilot_enabled or not config.configured:
+        logger.info("autopilot scan off", enabled=settings.autopilot_enabled, model=config.configured)
+        return
+    llm, embedder = create_llm(config), get_embedder()
+    interval = settings.autopilot_scan_minutes * 60
+    while not stop.is_set():
+        try:
+            async with manager.engine.connect() as lock_conn:
+                result = await scheduler.tick(manager.session, lock_conn, llm, embedder)
+            if result.runs or result.reminders:
+                logger.info("autopilot scan", runs=len(result.runs), reminders=result.reminders)
+        except Exception:
+            logger.exception("autopilot scan crashed")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=interval)
 
 
 if __name__ == "__main__":

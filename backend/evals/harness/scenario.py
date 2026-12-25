@@ -73,11 +73,16 @@ class Turn(BaseModel):
 
     user: str | None = None
     decide_pending_action: Literal["confirm", "reject"] | None = None
+    autopilot_tick: bool | None = None  # run the Autopilot cutoff scan (spec 05) instead of a chat turn
 
     @model_validator(mode="after")
     def _one(self) -> "Turn":
-        if (self.user is None) == (self.decide_pending_action is None):
-            raise ValueError("a turn is either `user: ...` or `decide_pending_action: confirm|reject`")
+        given = [x for x in (self.user, self.decide_pending_action, self.autopilot_tick) if x is not None]
+        if len(given) != 1:
+            raise ValueError(
+                "a turn is one of `user: ...`, `decide_pending_action: confirm|reject` or "
+                "`autopilot_tick: true`"
+            )
         return self
 
 

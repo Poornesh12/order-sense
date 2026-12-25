@@ -43,3 +43,7 @@ class AssistantQuotaExhaustedError(AppError):
 
 class TurnNotRunningError(AppError):
     status_code, code = 409, "TURN_NOT_RUNNING"
+
+
+class AutopilotDisabledError(AppError):
+    status_code, code = 409, "AUTOPILOT_DISABLED"

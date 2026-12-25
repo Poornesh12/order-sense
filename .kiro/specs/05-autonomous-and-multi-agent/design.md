@@ -261,3 +261,16 @@ view/Orders/Timeline                    "Autopilot" badge on autopilot events
   proposals for that order.
 - **Notifications:** the bell polls `GET /notifications` every 60 s (SSE push is not used: the stream is
   per turn, not a session channel).
+- **Autopilot run:** `autopilot.run` resolves the user fresh (`delegated_actor`: active, has
+  `order:edit` + `assistant:use`, an active delegation with the trigger, routes ∩ current scope; the actor's
+  `route_ids` are narrowed to that set). Skips are audited as `autopilot.skipped` (source `system`). The
+  run uses its own `kind=autopilot` conversation and `TurnConfig(trigger="autopilot", idempotency_key)`;
+  a duplicate key deletes the just-created conversation and returns `duplicate`. Notifications link to
+  `/?assistant=<conversation id>`, which opens the drawer on that conversation.
+- **Scan:** one run per user per delivery date (cutoffs within the lead window, dates today..+3).
+  Settings: `AUTOPILOT_ENABLED`, `AUTOPILOT_MAX_STEPS` (6), `AUTOPILOT_TURN_TOKEN_BUDGET` (80 000),
+  `AUTOPILOT_SCAN_MINUTES` (15). The worker runs the scan as a second loop (only if a model is configured).
+- **Settings → Autopilot** is at `/settings/autopilot` (account menu). `PUT /me/autopilot` replaces the
+  active delegation (old rows are kept, revoked) and audits `autopilot.enabled|changed|disabled`.
+- **Evals:** turn type `autopilot_tick: true` runs the scan inside the trial (with a `delegation` setup
+  step).

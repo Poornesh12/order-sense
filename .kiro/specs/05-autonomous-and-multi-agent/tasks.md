@@ -47,16 +47,16 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
     - _Requirements: 7.1, 7.2_
   - [x] 5.3 Tests
 
-- [ ] 6. Autopilot (scheduled)
-  - [ ] 6.1 Delegation model, `/me/autopilot` endpoints, Settings → Autopilot, audit
+- [x] 6. Autopilot (scheduled)
+  - [x] 6.1 Delegation model, `/me/autopilot` endpoints, Settings → Autopilot, audit
     - _Requirements: 3.1, 3.2_
-  - [ ] 6.2 `autopilot.run` (fresh actor ∩ delegation, policy, idempotency key, autopilot conversation, system prompt for "no human present", budgets, kill switch)
+  - [x] 6.2 `autopilot.run` (fresh actor ∩ delegation, policy, idempotency key, autopilot conversation, system prompt for "no human present", budgets, kill switch)
     - _Requirements: 3.3, 3.4, 3.5, 3.6_
-  - [ ] 6.3 `scheduler.tick` in the worker (advisory lock, due-location query, reminders)
+  - [x] 6.3 `scheduler.tick` in the worker (advisory lock, due-location query, reminders)
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6_
-  - [ ] 6.4 Autopilot badge in the order timeline
+  - [x] 6.4 Autopilot badge in the order timeline
     - _Requirements: 3.5_
-  - [ ] 6.5 Tests + eval scenarios (drafts + batch action only; never touches a person's draft; revoked route)
+  - [x] 6.5 Tests + eval scenarios (drafts + batch action only; never touches a person's draft; revoked route)
     - _Requirements: 10.1, 10.2_
 
 - [ ] 7. Inbound events
