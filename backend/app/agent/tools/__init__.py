@@ -6,6 +6,7 @@ from app.agent.tools import (  # noqa: F401
     catalog_tools,
     insight_tools,
     knowledge_tools,
+    memory_tools,
     order_tools,
 )
 from app.agent.tools.base import (

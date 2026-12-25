@@ -1,5 +1,6 @@
 import AutoAwesomeRounded from '@mui/icons-material/AutoAwesomeRounded';
 import AutoModeRounded from '@mui/icons-material/AutoModeRounded';
+import BookmarkBorderRounded from '@mui/icons-material/BookmarkBorderRounded';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import MenuRounded from '@mui/icons-material/MenuRounded';
@@ -118,6 +119,19 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
             </ListItemIcon>
             Change password
           </MenuItem>
+          {can('assistant:use') && (
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                navigate('/settings/memory');
+              }}
+            >
+              <ListItemIcon>
+                <BookmarkBorderRounded fontSize="small" />
+              </ListItemIcon>
+              Assistant memory
+            </MenuItem>
+          )}
           {can('order:edit') && can('assistant:use') && (
             <MenuItem
               onClick={() => {

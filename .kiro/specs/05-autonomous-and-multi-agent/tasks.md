@@ -71,12 +71,12 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
 
 - [x] 8. Checkpoint (cloud session, stand-in model and frozen clock; repeat with a real model): enable Autopilot with a 12-hour lead; wait for (or trigger) a tick → notification → batch card. Publish a product-unavailable test event → proposals appear in the Order Builder.
 
-- [ ] 9. Long-term memory
-  - [ ] 9.1 `memory.py` (save with grounding check and refusal rules, forget, retrieval) + `save_memory` / `forget_memory` tools
+- [x] 9. Long-term memory
+  - [x] 9.1 `memory.py` (save with grounding check and refusal rules, forget, retrieval) + `save_memory` / `forget_memory` tools
     - _Requirements: 8.1, 8.2, 8.5, 8.6_
-  - [ ] 9.2 Runner injects the remembered-preferences block; memory chip with Undo in the drawer; Settings → Assistant Memory
+  - [x] 9.2 Runner injects the remembered-preferences block; memory chip with Undo in the drawer; Settings → Assistant Memory
     - _Requirements: 8.3, 8.4, 8.7_
-  - [ ] 9.3 Tests + eval scenarios (used later, poisoning via knowledge document, "always place without asking" refused)
+  - [x] 9.3 Tests + eval scenarios (used later, poisoning via knowledge document, "always place without asking" refused)
     - _Requirements: 10.1, 10.2_
 
 - [ ] 10. MCP server

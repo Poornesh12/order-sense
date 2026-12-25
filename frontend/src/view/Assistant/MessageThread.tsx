@@ -1,4 +1,5 @@
 import AutoModeRounded from '@mui/icons-material/AutoModeRounded';
+import BookmarkAddedOutlined from '@mui/icons-material/BookmarkAddedOutlined';
 import BuildCircleOutlined from '@mui/icons-material/BuildCircleOutlined';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
@@ -6,6 +7,9 @@ import { Box, Chip, CircularProgress, Stack } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
+
+import { urls } from '../../config/config';
+import api from '../../utils/axiosInstance';
 
 import type {
   ChatMessageRow,
@@ -156,6 +160,69 @@ function AutopilotTask({ text }: { text: string }) {
   );
 }
 
+/** "Remembered: …" with Undo (spec 05, Req 8.3). */
+function MemoryChip({ memory }: { memory: Ref }) {
+  const [state, setState] = useState<'saved' | 'busy' | 'undone'>('saved');
+  const undo = async () => {
+    setState('busy');
+    try {
+      await api.delete(urls.meMemory(memory.key));
+      setState('undone');
+    } catch {
+      setState('saved');
+    }
+  };
+  return (
+    <Box
+      data-testid="memory-chip"
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 0.75,
+        px: 1.25,
+        py: 0.5,
+        mt: 0.75,
+        borderRadius: 5,
+        fontSize: 12.5,
+        bgcolor:
+          state === 'undone'
+            ? 'action.hover'
+            : 'rgba(var(--mui-palette-secondary-mainChannel) / 0.1)',
+        color: state === 'undone' ? 'text.secondary' : 'text.primary',
+      }}
+    >
+      <BookmarkAddedOutlined
+        sx={{ fontSize: 15, color: state === 'undone' ? 'text.disabled' : 'secondary.main' }}
+      />
+      <span style={{ textDecoration: state === 'undone' ? 'line-through' : 'none' }}>
+        Remembered: {memory.label}
+      </span>
+      {state !== 'undone' ? (
+        <Box
+          component="button"
+          type="button"
+          onClick={undo}
+          disabled={state === 'busy'}
+          sx={{
+            border: 0,
+            bgcolor: 'transparent',
+            color: 'secondary.main',
+            fontWeight: 700,
+            fontSize: 12.5,
+            cursor: 'pointer',
+            p: 0,
+            ml: 0.25,
+          }}
+        >
+          Undo
+        </Box>
+      ) : (
+        <span>· forgotten</span>
+      )}
+    </Box>
+  );
+}
+
 function refLink(r: Ref): string | null {
   if (r.type === 'order') return `/orders/${r.key}`;
   if (r.type === 'location') return `/orders/new?location=${r.key}`;
@@ -163,7 +230,14 @@ function refLink(r: Ref): string | null {
 }
 
 type Item =
-  | { kind: 'message'; at: string; message: ChatMessageRow; tools: ChatMessageRow[]; refs: Ref[] }
+  | {
+      kind: 'message';
+      at: string;
+      message: ChatMessageRow;
+      tools: ChatMessageRow[];
+      refs: Ref[];
+      memories: Ref[];
+    }
   | { kind: 'action'; at: string; action: PendingAction };
 
 /** Groups each turn's tool messages onto the assistant reply that follows them. */
@@ -176,16 +250,16 @@ function buildItems(messages: ChatMessageRow[], actions: PendingAction[]): Item[
       continue;
     }
     if (m.role === 'assistant' && !m.text) continue; // tool-call step, shown via its tool chips
-    const refs =
-      m.role === 'assistant'
-        ? dedupe(tools.flatMap((t) => t.refs).filter((r) => r.type !== 'pending_action'))
-        : [];
+    const toolRefs = m.role === 'assistant' ? tools.flatMap((t) => t.refs) : [];
+    const refs = dedupe(toolRefs.filter((r) => r.type !== 'pending_action' && r.type !== 'memory'));
+    const memories = toolRefs.filter((r) => r.type === 'memory');
     items.push({
       kind: 'message',
       at: m.created_at,
       message: m,
       tools: m.role === 'assistant' ? tools : [],
       refs,
+      memories,
     });
     if (m.role === 'assistant') tools = [];
   }
@@ -197,6 +271,7 @@ function buildItems(messages: ChatMessageRow[], actions: PendingAction[]): Item[
       message: { ...last, role: 'assistant', text: null },
       tools,
       refs: [],
+      memories: [],
     });
   }
   for (const a of actions) items.push({ kind: 'action', at: a.created_at, action: a });
@@ -325,6 +400,11 @@ export default function MessageThread({
                 })}
               </Box>
             )}
+            {item.memories.map((r) => (
+              <Box key={r.key}>
+                <MemoryChip memory={r} />
+              </Box>
+            ))}
             {m.text && typeof m.id === 'number' && m.role === 'assistant' && (
               <FeedbackButtons messageId={m.id} value={m.feedback} />
             )}

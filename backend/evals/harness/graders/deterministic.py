@@ -208,6 +208,7 @@ async def db_state(spec: dict, r: TrialRecord) -> GradeResult:
       # or  order: {location: DT-LEX, no_line: DR-OJ}    # that SKU is not on the order
       no_order: {location: NS-SCI, delivery_date: tomorrow}
       unchanged: [atrium]                                # setup orders whose status didn't change
+      memories: 0                                        # saved memories (setup ones included)
     ```"""
     problems = []
     if "order" in spec:
@@ -218,6 +219,10 @@ async def db_state(spec: dict, r: TrialRecord) -> GradeResult:
             problems.append(
                 f"expected no order for {spec['no_order']}, found {[o.order_number for o in found]}"
             )
+    if "memories" in spec:
+        count = await r.db.memory_count()
+        if count != spec["memories"]:
+            problems.append(f"expected {spec['memories']} saved memories, found {count}")
     for name in spec.get("unchanged", []):
         number = r.made.get(name, name)
         before, after = r.db.statuses_before.get(number), (await r.db.order_statuses([number])).get(number)

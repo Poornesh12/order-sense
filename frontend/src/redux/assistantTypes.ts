@@ -1,5 +1,5 @@
 export interface Ref {
-  type: 'order' | 'location' | 'product' | 'pending_action';
+  type: 'order' | 'location' | 'product' | 'pending_action' | 'memory';
   code: string;
   label: string;
   key: string;

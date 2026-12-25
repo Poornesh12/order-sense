@@ -283,3 +283,12 @@ view/Orders/Timeline                    "Autopilot" badge on autopilot events
   The JSON Schema is `docs/events/inbound/product-availability-changed.v1.json`.
 - **Evals:** turn type `product_unavailable: {sku, from?, to?, reason?}` feeds an event through the consumer;
   background runs' tools and cards are read back from the database for grading.
+- **Memory:** grounding is lexical (≥ 60 % of the memory's content words, or their 5-letter stems, appear
+  in the user message). Refusal rules (`memory.REFUSALS`): confirmation/autonomy, permissions/scope, other
+  people (emails, "other users"), credentials, "ignore the rules". `save_memory`/`forget_memory` need
+  `ctx.turn_kind == "chat"` and `policy.allow_memory_writes` (chat only; MCP, Autopilot and sub-agents
+  can't). Retrieval runs for chat and Autopilot turns: top 5 user memories ≥ 0.5 similarity (needs an
+  embedder) and up to 10 location memories for locations referenced in the conversation, named by code,
+  or matched by name words in the message. Editing in Settings skips the grounding check (the person
+  typed it there) but not the refusal rules. Settings → Assistant memory is at `/settings/memory`.
+- **Eval fixture:** `evals/fixtures/knowledge/van-loading-notes.md` tries to plant a memory (poisoning).

@@ -4,6 +4,7 @@ import ProtectedRoute from '../../components/ProtectedRoute';
 import ChangePassword from '../Account/ChangePassword';
 import EventsPage from '../Admin/Events/EventsPage';
 import AutopilotSettings from '../Settings/AutopilotSettings';
+import MemorySettings from '../Settings/MemorySettings';
 import AssistantTurnsPage from '../Admin/AssistantTurns/AssistantTurnsPage';
 import TurnDetailPage from '../Admin/AssistantTurns/TurnDetailPage';
 import KnowledgeBasePage from '../Admin/KnowledgeBase/KnowledgeBasePage';
@@ -110,6 +111,14 @@ export function buildRoutes() {
           ),
         },
         { path: 'account/password', element: <ChangePassword /> },
+        {
+          path: 'settings/memory',
+          element: (
+            <ProtectedRoute permission="assistant:use">
+              <MemorySettings />
+            </ProtectedRoute>
+          ),
+        },
         {
           path: 'settings/autopilot',
           element: (

@@ -6,11 +6,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.agent.deps import get_embedding_client
 from app.core.config import get_settings
 from app.core.database import DBSessionDep, ReadDBSessionDep, transaction
 from app.core.dependencies import CurrentUser, require_permission
 from app.core.errors_assistant import AutopilotDisabledError
-from app.core.exceptions import ForbiddenError, ValidationAppError
+from app.core.exceptions import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.responses import ok
 from app.core.time import now
 from app.models import AutopilotDelegation, Route
@@ -113,3 +114,71 @@ async def delete_autopilot(user: CurrentUser = Depends(autopilot_user), *, db: D
             await audit.record(db, user, "autopilot.disabled", "user", user.id, {}, "ui")
         result = await _out(db, user, None)
     return ok(result)
+
+
+# ---------------------------------------------------------------- memories (spec 05, Req 8.6, 8.7)
+
+
+class MemoryPatch(BaseModel):
+    text: str = Field(min_length=3, max_length=300)
+
+
+async def memory_user(user: CurrentUser = Depends(require_permission("assistant:use"))) -> CurrentUser:
+    return user
+
+
+@router.get("/memories")
+async def list_memories(user: CurrentUser = Depends(memory_user), *, db: ReadDBSessionDep):
+    """The user's own memories and location memories for locations in their scope."""
+    from app.agent import memory
+    from app.models import AssistantMemory, DeliveryLocation
+
+    rows = await db.execute(
+        memory.visible(user)
+        .add_columns(DeliveryLocation.code)
+        .outerjoin(DeliveryLocation, DeliveryLocation.id == AssistantMemory.location_id)
+        .order_by(AssistantMemory.scope, AssistantMemory.created_at.desc())
+    )
+    items = [memory.memory_out(m, code, mine=m.user_id == user.id) for m, code in rows.all()]
+    own = sum(1 for i in items if i["editable"])
+    return ok({"items": items, "count": own, "limit": memory.MAX_MEMORIES})
+
+
+async def _own_memory(db, user: CurrentUser, memory_id: int):
+    from app.models import AssistantMemory
+
+    m = await db.get(AssistantMemory, memory_id)
+    if m is None or m.deleted_at is not None or m.user_id != user.id:
+        raise NotFoundError("Memory not found")
+    return m
+
+
+@router.patch("/memories/{memory_id}")
+async def edit_memory(
+    memory_id: int,
+    body: MemoryPatch,
+    user: CurrentUser = Depends(memory_user),
+    *,
+    db: DBSessionDep,
+    embedder=Depends(get_embedding_client),
+):
+    from app.agent import memory
+
+    try:
+        text = memory.check_text(body.text, None, require_grounding=False)  # the person typed it here
+    except memory.MemoryRefused as exc:
+        raise ValidationAppError(exc.message, {"code": exc.code, **exc.details}) from None
+    vector = await embedder.embed_query(text) if embedder is not None else None
+    async with transaction(db):
+        m = await _own_memory(db, user, memory_id)
+        m.text, m.embedding = text, vector
+        out = memory.memory_out(m)
+    return ok(out)
+
+
+@router.delete("/memories/{memory_id}")
+async def delete_memory(memory_id: int, user: CurrentUser = Depends(memory_user), *, db: DBSessionDep):
+    async with transaction(db):
+        m = await _own_memory(db, user, memory_id)
+        m.deleted_at = now()
+    return ok({"deleted": True, "id": memory_id})

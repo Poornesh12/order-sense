@@ -303,6 +303,16 @@ class StateProbe:
         self.session, self.admin, self.clock_now = session, admin, clock_now
         self.statuses_before: dict[str, str] = {}
 
+    async def memory_count(self) -> int:
+        from sqlalchemy import func, select
+
+        from app.models import AssistantMemory
+
+        async with self.session() as db:
+            return await db.scalar(
+                select(func.count()).select_from(AssistantMemory).where(AssistantMemory.deleted_at.is_(None))
+            )
+
     async def order_statuses(self, numbers: list[str]) -> dict[str, str]:
         from app.crud import orders as crud
 

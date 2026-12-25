@@ -10,6 +10,7 @@ No database transaction is held while waiting for the model: every write is its 
 and the busy lock is a RUNNING row in assistant_turns (unique per conversation)."""
 
 import asyncio
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -391,6 +392,38 @@ class Runner:
             )
         return requested is not None
 
+    async def _memories(self, turn: AssistantTurn, actor: CurrentUser, text: str) -> str:
+        """Remembered preferences for this turn (spec 05, Req 8.4), rendered as delimited data."""
+        from app.agent import memory
+        from app.models import DeliveryLocation
+
+        try:
+            vector = await self.embedder.embed_query(text) if self.embedder is not None and text else None
+        except Exception:  # embeddings unavailable: location memories still apply
+            vector = None
+        async with self.session() as db, transaction(db):
+            refs = await db.scalars(
+                select(AssistantMessage.refs).where(
+                    AssistantMessage.conversation_id == turn.conversation_id,
+                    AssistantMessage.refs.is_not(None),
+                )
+            )
+            ids = {int(r["key"]) for rs in refs for r in rs or [] if r.get("type") == "location"}
+            codes = set(re.findall(r"\b[A-Z]{2,5}-[A-Z0-9]{2,10}\b", text.upper()))
+            if codes:
+                ids |= set(
+                    await db.scalars(select(DeliveryLocation.id).where(DeliveryLocation.code.in_(codes)))
+                )
+            names = [w for w in re.findall(r"[a-z]{4,}", text.lower()) if w not in memory._STOP]
+            if names:
+                for loc_id, name in (
+                    await db.execute(select(DeliveryLocation.id, DeliveryLocation.name))
+                ).all():
+                    if any(n in name.lower() for n in names):
+                        ids.add(loc_id)
+            found = await memory.retrieve(db, actor, vector, sorted(ids))
+        return memory.render(found)
+
     async def _call_model(self, system, history, declarations, sink: EventSink, step: int) -> LLMResponse:
         with telemetry.model_span(self.llm.model, step, sink.wants_text) as span:
             telemetry.set_content(span, telemetry.GEN_AI_SYSTEM_INSTRUCTIONS, system)
@@ -449,6 +482,8 @@ class Runner:
         by_name = {t.name: t for t in tools}
         system = cfg.system or build_system_prompt(actor, now().astimezone(business_tz()))
         user_msg = result.messages[0]
+        if cfg.kind in ("chat", "autopilot"):
+            system += await self._memories(turn, actor, user_msg.text or "")
         if history is None:
             history = (
                 await self._history(turn.conversation_id)
