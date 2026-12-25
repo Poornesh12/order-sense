@@ -16,6 +16,7 @@ from app.core.errors_ordering import (
     InvalidDeliveryDateError,
     InvalidQuantityError,
     ProductNotOnMenuError,
+    ProductUnavailableOnDateError,
 )
 from app.core.exceptions import ValidationAppError
 
@@ -86,6 +87,7 @@ class MenuEntry:
     max_qty: int | None
     par_qty: int | None
     is_available: bool
+    unavailable_reason: str | None = None  # production can't make it on the order's delivery date
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,7 @@ def validate_lines(lines: Iterable[LineInput], menu: dict[int, MenuEntry]) -> li
     """
     by_sku = {m.sku.upper(): m for m in menu.values()}
     not_on_menu: list[str] = []
+    unavailable: list[dict] = []
     bad_qty: list[dict] = []
     seen: set[int] = set()
     duplicates: list[str] = []
@@ -128,6 +131,9 @@ def validate_lines(lines: Iterable[LineInput], menu: dict[int, MenuEntry]) -> li
             continue
         if entry.product_id in seen:
             duplicates.append(entry.sku)
+            continue
+        if entry.unavailable_reason is not None and Decimal(str(line.quantity)) > 0:
+            unavailable.append({"sku": entry.sku, "name": entry.name, "reason": entry.unavailable_reason})
             continue
         seen.add(entry.product_id)
 
@@ -157,6 +163,10 @@ def validate_lines(lines: Iterable[LineInput], menu: dict[int, MenuEntry]) -> li
 
     if duplicates:
         raise ValidationAppError("A product appears more than once", {"skus": sorted(set(duplicates))})
+    if unavailable:
+        raise ProductUnavailableOnDateError(
+            "Some products can't be made for this delivery date", {"products": unavailable}
+        )
     if not_on_menu:
         raise ProductNotOnMenuError(
             "Some products are not on this location's menu or not available", {"skus": not_on_menu}
@@ -204,7 +214,7 @@ def suggest(menu: Iterable[MenuEntry], history: dict[int, list[int]], order_coun
     (same weekday, last 8 weeks, at most 4), with 0 where the product was not ordered."""
     out = []
     for entry in sorted(menu, key=lambda m: m.sku):
-        if not entry.is_available:
+        if not entry.is_available or entry.unavailable_reason is not None:
             continue
         if order_count > 0:
             qtys = history.get(entry.product_id, [])

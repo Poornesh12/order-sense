@@ -24,6 +24,6 @@ async def for_location(
     db: AsyncSession, actor: CurrentUser, location_id: int, delivery_date: date
 ) -> tuple[list[rules.Suggestion], dict[int, rules.MenuEntry], list[date]]:
     location = await catalog.require_location(db, actor, location_id)
-    menu = await catalog.menu_map(db, location)
+    menu = await catalog.menu_map(db, location, delivery_date)
     history_orders = await orders_crud.history_for_suggestions(db, location.id, delivery_date)
     return await compute(db, location, delivery_date, menu), menu, [o.delivery_date for o in history_orders]

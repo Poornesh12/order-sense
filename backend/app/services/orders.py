@@ -222,7 +222,9 @@ async def create_draft(
                     f"An order already exists for {location.name} on {delivery_date.isoformat()}",
                     {"order_id": str(existing.id), "order_number": existing.order_number},
                 )
-            validated = rules.validate_lines(_lines_input(lines or []), await catalog.menu_map(db, location))
+            validated = rules.validate_lines(
+                _lines_input(lines or []), await catalog.menu_map(db, location, delivery_date)
+            )
             order = Order(
                 id=uuid.uuid4(),
                 order_number=await orders_crud.next_order_number(db, today().year),
@@ -272,7 +274,9 @@ async def replace_lines(
         order = await _load_for_change(db, actor, order_id, version)
         _require_draft(order)
         await catalog.check_date_for_order(db, order.location, order.delivery_date, existing=True)
-        validated = rules.validate_lines(_lines_input(lines), await catalog.menu_map(db, order.location))
+        validated = rules.validate_lines(
+            _lines_input(lines), await catalog.menu_map(db, order.location, order.delivery_date)
+        )
         changes = _apply_lines(order, validated)
         _touch(order, actor)
         if changes:
@@ -327,10 +331,12 @@ async def apply_suggestions(
         order = await _load_for_change(db, actor, order_id, version)
         _require_draft(order)
         await catalog.check_date_for_order(db, order.location, order.delivery_date, existing=True)
-        menu = await catalog.menu_map(db, order.location)
+        menu = await catalog.menu_map(db, order.location, order.delivery_date)
         result = await suggestions.compute(db, order.location, order.delivery_date, menu)
         wanted = [
-            rules.LineInput(product_id=s.product_id, quantity=s.quantity) for s in result if s.quantity > 0
+            rules.LineInput(product_id=s.product_id, quantity=s.quantity)
+            for s in result
+            if s.quantity > 0 and menu[s.product_id].unavailable_reason is None  # can't be made that day
         ]
         validated = rules.validate_lines(wanted, menu)
         changes = _apply_lines(order, validated, suggested={s.product_id: s.quantity for s in result})
@@ -370,18 +376,19 @@ async def copy_from(
         src = await orders_crud.get(db, actor, source_order_id)
         if src is None or src.delivery_location_id != order.delivery_location_id or src.id == order.id:
             raise NotFoundError("Source order not found for this location")
-        menu = await catalog.menu_map(db, order.location)
+        menu = await catalog.menu_map(db, order.location, order.delivery_date)
         wanted: list[rules.LineInput] = []
         for line in src.lines:
             entry = menu.get(line.product_id)
-            if entry is None or not entry.is_available:
-                report.skipped.append(
-                    {
-                        "sku": line.product.sku,
-                        "name": line.product.name,
-                        "reason": "not on menu" if entry is None else "not available",
-                    }
+            if entry is None or not entry.is_available or entry.unavailable_reason:
+                reason = (
+                    "not on menu"
+                    if entry is None
+                    else "not available"
+                    if not entry.is_available
+                    else f"unavailable on this date ({entry.unavailable_reason})"
                 )
+                report.skipped.append({"sku": line.product.sku, "name": line.product.name, "reason": reason})
                 continue
             qty = rules.clamp(line.quantity, entry)
             if qty != line.quantity:
@@ -422,7 +429,7 @@ async def place(
         await catalog.check_date_for_order(db, order.location, order.delivery_date, existing=True)
         if not order.lines:
             raise OrderEmptyError("Add at least one product before placing the order")
-        menu = await catalog.menu_map(db, order.location)
+        menu = await catalog.menu_map(db, order.location, order.delivery_date)
         before = {line.product_id: line.unit_price for line in order.lines}
         validated = rules.validate_lines(
             [rules.LineInput(product_id=line.product_id, quantity=line.quantity) for line in order.lines],

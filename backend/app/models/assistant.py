@@ -64,13 +64,17 @@ class KnowledgeChunk(Base):
 
 class AssistantConversation(Base, TimestampMixin):
     __tablename__ = "assistant_conversations"
-    __table_args__ = (Index("ix_assistant_conversations_user_updated", "user_id", "updated_at"),)
+    __table_args__ = (
+        Index("ix_assistant_conversations_user_updated", "user_id", "updated_at"),
+        CheckConstraint("kind IN ('chat', 'autopilot')", name="kind_valid"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     title: Mapped[str] = mapped_column(
         String(120), default="New conversation", server_default="New conversation"
     )
+    kind: Mapped[str] = mapped_column(String(16), default="chat", server_default="chat")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -88,6 +92,7 @@ class AssistantTurn(Base):
             postgresql_where=sql_text("status = 'RUNNING'"),
         ),
         Index("ix_assistant_turns_user_started", "user_id", "started_at"),
+        CheckConstraint("kind IN ('chat', 'subagent', 'autopilot', 'mcp')", name="kind_valid"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -96,6 +101,9 @@ class AssistantTurn(Base):
     )
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(String(16), default="RUNNING")
+    kind: Mapped[str] = mapped_column(String(16), default="chat", server_default="chat")
+    subagent_name: Mapped[str | None] = mapped_column(String(64))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True)
     parent_turn_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("assistant_turns.id", ondelete="SET NULL")
     )  # spec 05 sub-agents
@@ -147,9 +155,12 @@ class AssistantMessage(Base):
 class AssistantPendingAction(Base):
     __tablename__ = "assistant_pending_actions"
     __table_args__ = (
-        CheckConstraint("action_type IN ('PLACE_ORDER', 'CANCEL_ORDER')", name="action_type_valid"),
         CheckConstraint(
-            "status IN ('PENDING', 'CONFIRMED', 'REJECTED', 'EXPIRED', 'STALE', 'FAILED')",
+            "action_type IN ('PLACE_ORDER', 'CANCEL_ORDER', 'PLACE_ORDERS', 'UPDATE_DRAFT')",
+            name="action_type_valid",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING', 'CONFIRMED', 'REJECTED', 'EXPIRED', 'STALE', 'FAILED', 'PARTIAL')",
             name="status_valid",
         ),
         Index("ix_assistant_pending_actions_user_status", "user_id", "status"),
@@ -161,8 +172,11 @@ class AssistantPendingAction(Base):
     )
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     action_type: Mapped[str] = mapped_column(String(16))
-    order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
-    order_version: Mapped[int] = mapped_column(Integer)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    order_version: Mapped[int | None] = mapped_column(Integer)
+    # PLACE_ORDERS: [{order_id, order_number, order_version, result}] — one entry per order in the batch
+    items: Mapped[list | None] = mapped_column(JSONB)
+    created_by_trigger: Mapped[str | None] = mapped_column(String(32))  # null | autopilot
     params: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     summary: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(16), default="PENDING", server_default="PENDING")

@@ -221,3 +221,12 @@ view/Orders/Timeline                    "Autopilot" badge on autopilot events
 - **Memory:** save from an Autopilot turn → rejected; text not grounded in the user message → rejected; refusal list; retrieval caps; location memory visible to another in-scope user, not to an out-of-scope user.
 - **MCP:** using the SDK's in-process client: tool list differs per token permissions; expired/revoked token → 401; confirm tool → pending action + message pointing to the web app.
 - **Evals:** scenarios listed in Requirement 10.2, with orchestrator vs sub-agent token reporting.
+
+## Implementation notes and deviations
+
+- **Unavailability:** `MenuEntry` gained `unavailable_reason`; `catalog.menu_map(db, location, on=date)`
+  marks products listed in `product_unavailability` for that date. `validate_lines` raises
+  `PRODUCT_UNAVAILABLE_ON_DATE` (422) for such lines with quantity > 0; suggestions and copy-from skip
+  them (copy-from reports them as skipped) instead of failing.
+- **Notifications** have a nullable unique `dedupe_key` (one reminder per batch action, one notification
+  per Autopilot run).

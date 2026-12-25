@@ -61,6 +61,7 @@ class Order(Base, TimestampMixin):
     cancelled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancel_reason: Mapped[str | None] = mapped_column(String(200))
+    created_by_autopilot: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     location: Mapped[DeliveryLocation] = relationship(lazy="joined")
     lines: Mapped[list["OrderLine"]] = relationship(

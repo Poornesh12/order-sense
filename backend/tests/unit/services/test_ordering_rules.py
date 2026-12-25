@@ -165,3 +165,22 @@ def test_suggest_skips_unavailable_and_is_deterministic():
     a = rules.suggest(menu, {1: [3, 4, 5]}, 3)
     assert a == rules.suggest(list(reversed(menu)), {1: [3, 4, 5]}, 3)
     assert [s.sku for s in a] == ["A"]
+
+
+# --------------------------------------------------------------- unavailable on date (spec 05)
+
+
+def test_unavailable_on_date_is_rejected_but_zero_quantity_is_fine():
+    from dataclasses import replace
+
+    from app.core.errors_ordering import ProductUnavailableOnDateError
+
+    menu = {1: entry(1, "A"), 2: replace(entry(2, "B"), unavailable_reason="oven repair")}
+    with pytest.raises(ProductUnavailableOnDateError) as err:
+        rules.validate_lines(
+            [rules.LineInput(sku="A", quantity=2), rules.LineInput(sku="B", quantity=3)], menu
+        )
+    assert err.value.details == {"products": [{"sku": "B", "name": "Product B", "reason": "oven repair"}]}
+    assert [v.sku for v in rules.validate_lines([rules.LineInput(sku="B", quantity=0)], menu)] == []
+    suggested = rules.suggest(menu.values(), {}, 0)
+    assert all(s.product_id != 2 for s in suggested)

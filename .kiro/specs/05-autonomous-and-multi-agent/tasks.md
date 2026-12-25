@@ -12,10 +12,10 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
 
 ## Tasks
 
-- [ ] 1. Data model
-  - [ ] 1.1 Migration `0006_autonomy_memory_mcp` + models (see design.md)
+- [x] 1. Data model
+  - [x] 1.1 Migration `0006_autonomy_memory_mcp` + models (see design.md)
     - _Requirements: 2.6, 3.2, 5.2, 6.1, 7.1, 8.1, 9.3_
-  - [ ] 1.2 `PRODUCT_UNAVAILABLE_ON_DATE` check in `ordering_rules.validate_lines` + tests
+  - [x] 1.2 `PRODUCT_UNAVAILABLE_ON_DATE` check in `ordering_rules.validate_lines` + tests
     - _Requirements: 5.3_
 
 - [ ] 2. Tool policy and sub-agents

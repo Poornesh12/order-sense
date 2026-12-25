@@ -20,6 +20,14 @@ from app.models.auth import (
     role_permissions,
     user_route_access,
 )
+from app.models.autonomy import (
+    AssistantMemory,
+    AutopilotDelegation,
+    InboundEvent,
+    Notification,
+    PersonalAccessToken,
+    ProductUnavailability,
+)
 from app.models.base import Base
 from app.models.catalog import Account, DeliveryLocation, Menu, MenuItem, Product, ServiceException
 from app.models.orders import ORDER_NUMBER_SEQ, Alert, Order, OrderLine, OutboxEvent
@@ -30,22 +38,28 @@ __all__ = [
     "Alert",
     "AssistantConversation",
     "AssistantFeedback",
+    "AssistantMemory",
     "AssistantMessage",
     "AssistantPendingAction",
     "AssistantTurn",
     "AuditEvent",
+    "AutopilotDelegation",
     "Base",
     "DeliveryLocation",
+    "InboundEvent",
     "KnowledgeChunk",
     "KnowledgeDocument",
     "LoginAttempt",
     "Menu",
     "MenuItem",
+    "Notification",
     "Order",
     "OrderLine",
     "OutboxEvent",
     "Permission",
+    "PersonalAccessToken",
     "Product",
+    "ProductUnavailability",
     "RefreshToken",
     "Role",
     "Route",

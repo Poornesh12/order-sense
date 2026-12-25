@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
@@ -9,7 +9,7 @@ from app.core.dependencies import CurrentUser
 from app.core.exceptions import NotFoundError
 from app.core.time import business_tz, now, today
 from app.crud import catalog as catalog_crud
-from app.models import DeliveryLocation, MenuItem, Order
+from app.models import DeliveryLocation, MenuItem, Order, ProductUnavailability
 from app.services import ordering_rules as rules
 
 
@@ -33,8 +33,26 @@ async def require_location(db: AsyncSession, actor: CurrentUser, location_id: in
     return location
 
 
-async def menu_map(db: AsyncSession, location: DeliveryLocation) -> dict[int, rules.MenuEntry]:
-    return {i.product_id: to_entry(i) for i in await catalog_crud.menu_items(db, location.menu_id)}
+async def unavailable_on(db: AsyncSession, on: date) -> dict[int, str]:
+    """product_id → reason, for products production can't make on that date (spec 05)."""
+    rows = await db.execute(
+        select(ProductUnavailability.product_id, ProductUnavailability.reason).where(
+            ProductUnavailability.from_date <= on, ProductUnavailability.to_date >= on
+        )
+    )
+    return {pid: reason or "unavailable" for pid, reason in rows.all()}
+
+
+async def menu_map(
+    db: AsyncSession, location: DeliveryLocation, on: date | None = None
+) -> dict[int, rules.MenuEntry]:
+    """The location's menu; with `on`, products unavailable that day carry `unavailable_reason`."""
+    menu = {i.product_id: to_entry(i) for i in await catalog_crud.menu_items(db, location.menu_id)}
+    if on is not None:
+        for pid, reason in (await unavailable_on(db, on)).items():
+            if pid in menu:
+                menu[pid] = replace(menu[pid], unavailable_reason=reason)
+    return menu
 
 
 @dataclass

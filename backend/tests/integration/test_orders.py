@@ -388,3 +388,28 @@ async def test_menu_search(client, world, tok):
     assert [i["sku"] for i in typo["items"]][:1] == ["SALAD"]
     by_cat = (await client.get(url, headers=auth(tok), params={"category": "Drinks"})).json()["result"]
     assert {i["sku"] for i in by_cat["items"]} == {"JUICE", "GONE"}
+
+
+async def test_product_unavailable_on_date_is_rejected_on_that_date_only(client, world, tok, db):
+    """Spec 05: production marks WRAP unavailable on OPEN_DATE; other dates are unaffected."""
+    from app.models import ProductUnavailability
+
+    db.add(
+        ProductUnavailability(
+            product_id=world.products["WRAP"].id, from_date=OPEN_DATE, to_date=OPEN_DATE, reason="oven repair"
+        )
+    )
+    await db.commit()
+    res = await create(client, tok, world, lines=[{"sku": "WRAP", "quantity": 3}])
+    assert res.status_code == 422
+    err = res.json()["error"]
+    assert err["code"] == "PRODUCT_UNAVAILABLE_ON_DATE" and err["details"]["products"][0]["sku"] == "WRAP"
+    assert (
+        await create(client, tok, world, d=NEXT_DATE, lines=[{"sku": "WRAP", "quantity": 3}])
+    ).status_code == 201
+    # Suggestions for the unavailable date skip it instead of failing.
+    draft = (await create(client, tok, world)).json()["result"]
+    res = await client.post(
+        f"{ORDERS}/{draft['id']}/apply-suggestions", headers=auth(tok), json={"version": draft["version"]}
+    )
+    assert res.status_code == 200 and "WRAP" not in [line["sku"] for line in res.json()["result"]["lines"]]

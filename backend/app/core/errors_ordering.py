@@ -41,3 +41,7 @@ class OrderEmptyError(AppError):
 
 class EventTooLargeError(AppError):
     status_code, code = 422, "EVENT_TOO_LARGE"
+
+
+class ProductUnavailableOnDateError(AppError):
+    status_code, code = 422, "PRODUCT_UNAVAILABLE_ON_DATE"
