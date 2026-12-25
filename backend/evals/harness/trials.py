@@ -165,6 +165,30 @@ async def run_trial(dbs: Databases, cfg: RunConfig, scenario: Scenario, trial: i
                     record.transcript.append({"role": "system", "text": f"inbound event: {status}"})
                     await _collect_background(session, record, conv.id)
                     continue
+                if turn.mcp_call is not None:
+                    from mcp.client.client import Client
+
+                    from app.mcp.server import Principal, build_server
+
+                    spec = turn.mcp_call
+                    server = build_server(
+                        session,
+                        resolve=lambda ctx: Principal(actor, 0, "eval"),
+                        embedder_factory=lambda: cfg.embedder,
+                    )
+                    args = {
+                        k: v.format(**values) if isinstance(v, str) else v
+                        for k, v in (spec.get("arguments") or {}).items()
+                    }
+                    started = time.perf_counter()
+                    async with Client(server) as client:
+                        called = await client.call_tool(spec["tool"], args)
+                    record.latency_ms += int((time.perf_counter() - started) * 1000)
+                    record.transcript.append(
+                        {"role": "system", "text": f"mcp {spec['tool']}: {called.structured_content}"}
+                    )
+                    await _collect_background(session, record, conv.id, kinds=("mcp",))
+                    continue
                 if turn.user is not None:
                     text = turn.user.format(**values)
                     record.transcript.append({"role": "user", "text": text})
@@ -256,7 +280,9 @@ def _next_uuid():
     return uuid.uuid4()
 
 
-async def _collect_background(session, record: TrialRecord, chat_conversation) -> None:
+async def _collect_background(
+    session, record: TrialRecord, chat_conversation, kinds: tuple[str, ...] = ("autopilot",)
+) -> None:
     """Runs started by events (not by a chat message): read their turns, tools and cards from the DB."""
     from app.agent.runner import TurnResult
     from app.models import AssistantMessage, AssistantPendingAction, AssistantTurn
@@ -265,11 +291,14 @@ async def _collect_background(session, record: TrialRecord, chat_conversation) -
         turns = list(
             await db.scalars(
                 select(AssistantTurn).where(
-                    AssistantTurn.kind == "autopilot", AssistantTurn.conversation_id != chat_conversation
+                    AssistantTurn.kind.in_(kinds), AssistantTurn.conversation_id != chat_conversation
                 )
             )
         )
         for t in turns:
+            if t.id in record.collected_turns:
+                continue
+            record.collected_turns.add(t.id)
             messages = list(
                 await db.scalars(
                     select(AssistantMessage)
@@ -311,8 +340,11 @@ def _collect(record: TrialRecord, result) -> None:
                 record.transcript.append({"role": "assistant", "text": m.text})
         elif m.role == "tool" and m.tool_call_id in calls:
             calls[m.tool_call_id].result = m.tool_result
+    seen = {p["id"] for p in record.pending_actions}
     for a in result.pending_actions:
         out = action_out(a)
+        if out["id"] in seen:
+            continue
         record.pending_actions.append(
             {
                 "id": out["id"],

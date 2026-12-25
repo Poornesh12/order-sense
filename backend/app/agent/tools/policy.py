@@ -11,6 +11,9 @@ def read_tools() -> frozenset[str]:
     return frozenset(name for name, spec in REGISTRY.items() if spec.kind == "read")
 
 
+MEMORY_WRITE_TOOLS = frozenset({"save_memory", "forget_memory"})
+
+
 @dataclass(frozen=True)
 class ToolPolicy:
     name: str
@@ -21,6 +24,8 @@ class ToolPolicy:
     allow_memory_writes: bool = False  # save_memory / forget_memory (chat turns started by a user)
 
     def allows(self, tool: str) -> bool:
+        if tool in MEMORY_WRITE_TOOLS and not self.allow_memory_writes:
+            return False
         return self.allowed_tools is None or tool in self.allowed_tools
 
     def check_order(self, order, proposal: bool = False) -> None:

@@ -26,6 +26,7 @@ class TrialRecord:
     latency_ms: int = 0
     subagent_input_tokens: int = 0  # reviewer sub-agents etc. (spec 05: shown apart from the orchestrator)
     subagent_output_tokens: int = 0
+    collected_turns: set = field(default_factory=set)  # background turns already read (autopilot, mcp)
     subagent_runs: int = 0
     transcript: list[dict] = field(default_factory=list)  # [{role, text}] for the judge and reports
     made: dict[str, str] = field(default_factory=dict)  # setup names → order numbers

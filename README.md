@@ -205,7 +205,62 @@ prompt and tools (recorded tool results; `--live-tools` runs unrecorded reads, n
 trajectory and reply side by side.
 
 **Latest live results** (spec 03 harness, `nvidia/nemotron-3.5-super-vl:free`): all 19 original scenarios
-passed (prompt `2026-12-24.1`). The spec 04 suite (49 scenarios, k trials) has not been run live yet.
+passed (prompt `2026-12-24.1`). The current suite (64 scenarios, 15 of them for spec 05) has not been run live yet.
+
+## Working on its own (spec 05)
+
+**Route batches with sub-agents.** "Build tomorrow's orders for R-101, then place them" calls one workflow
+tool, `build_route_drafts`: code creates or fills a draft per location from suggestions (keeps drafts that
+already have lines, skips locations past cutoff), then reviewer sub-agents check each draft in parallel
+(at most `ASSISTANT_SUBAGENT_CONCURRENCY`, one level deep). Each reviewer is a child turn with its own tool
+policy: read tools plus `update_draft_lines` on *its* draft only. Facts such as unusual quantities and
+allergen conflicts are computed in code and handed to the reviewer, so it explains rather than guesses.
+`request_place_orders` then shows **one** card for the whole batch; confirming places each order and
+reports partial success ("3 placed, 1 stale").
+
+**Autopilot safety model.** Settings → Autopilot lets a person delegate routes and triggers
+(`CUTOFF_APPROACHING`, `PRODUCT_UNAVAILABLE`):
+- It acts *as that person*, re-resolved on every run, narrowed to the delegated routes that the person
+  still has. Lose a route or get deactivated, and Autopilot stops for it.
+- Its tool policy can create and fill drafts it made itself, propose changes (`UPDATE_DRAFT` proposals) to
+  anyone else's draft, and ask for confirmation. It never places, cancels or edits a person's draft.
+- One run per user and delivery date (idempotency key), one scanner at a time (Postgres advisory lock),
+  a tighter step and token budget, and a kill switch (`AUTOPILOT_ENABLED=false`).
+- Everything ends in a notification (bell icon) that opens the Autopilot conversation with its cards.
+
+**Inbound events.** Production publishes `ProductAvailabilityChanged` to EventBridge (schema in
+`docs/events/inbound/`). The worker de-duplicates it, records the unavailability (the order rules then
+reject that product on those dates), and for delegated users proposes substitutes on affected drafts.
+Try it: `python -m app.cli publish-test-event product-unavailable --sku WR-FAL-HUM --from 2027-01-05 --to 2027-01-06`
+(ISO dates).
+
+**Memory controls.** "Remember that Atrium never wants nut products" saves a memory through
+`save_memory`, only in a chat the person started, only when grounded in what they said (similarity
+≥ 0.6), and never for rules that would weaken a control ("always place without asking" is refused). The
+assistant gets the top memories as *data* inside a delimited block, not as instructions. Settings →
+Assistant memory lists, edits and deletes them; each saved memory shows an Undo chip in the chat.
+
+**MCP server.** `/mcp` (Streamable HTTP, stateless) offers the same tools to other agents, such as Claude
+Code, through the same registry, executor and permission checks. Placing and cancelling still only create
+a confirmation card: the result includes a `confirm_url` for the person to open. Knowledge documents are
+resources (`knowledge://<file>`). Each call is recorded as a turn and audited with `client=mcp`.
+
+1. Settings → Access tokens → **New token**. Pick what it may do (a subset of your permissions) and an
+   expiry (≤ 90 days). Copy the `osk_…` token; only its hash is stored.
+2. Try it with the MCP Inspector:
+   `npx @modelcontextprotocol/inspector` → transport *Streamable HTTP*, URL `http://localhost:8080/mcp/`,
+   header `Authorization: Bearer osk_…`.
+3. Or add it to Claude Code:
+   ```bash
+   claude mcp add --transport http ordersense http://localhost:8080/mcp/ \
+     --header "Authorization: Bearer osk_…"
+   ```
+
+*Why personal access tokens, not OAuth?* A PAT is simple to issue and revoke, and enough for a person
+connecting their own tools to a local or internal deployment. OAuth (the MCP authorization spec) is the
+right choice once third parties connect on behalf of many users: consent screens, short-lived tokens,
+refresh and no copy-pasted secrets. The server checks the token in one place (`McpApp`), so swapping in an
+OAuth resource-server check later doesn't touch the tools.
 
 ## Tests and checks
 

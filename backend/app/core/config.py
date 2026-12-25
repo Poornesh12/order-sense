@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     autopilot_max_steps: int = 6
     autopilot_turn_token_budget: int = 80_000
     autopilot_scan_minutes: int = 15
+    # MCP server (spec 05): Host headers accepted at /mcp (DNS-rebinding protection) and the web app URL
+    # that confirmation links point to.
+    mcp_allowed_hosts: str = "localhost:8080,127.0.0.1:8080,backend:8080,testserver"
+    web_app_url: str = "http://localhost:8000"
     knowledge_min_similarity: float | None = None  # unset = the embedding preset's measured cutoff
 
     @model_validator(mode="after")

@@ -1,6 +1,7 @@
 import AutoAwesomeRounded from '@mui/icons-material/AutoAwesomeRounded';
 import AutoModeRounded from '@mui/icons-material/AutoModeRounded';
 import BookmarkBorderRounded from '@mui/icons-material/BookmarkBorderRounded';
+import HubOutlined from '@mui/icons-material/HubOutlined';
 import KeyOutlined from '@mui/icons-material/KeyOutlined';
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import MenuRounded from '@mui/icons-material/MenuRounded';
@@ -130,6 +131,19 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
                 <BookmarkBorderRounded fontSize="small" />
               </ListItemIcon>
               Assistant memory
+            </MenuItem>
+          )}
+          {can('assistant:use') && (
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                navigate('/settings/access-tokens');
+              }}
+            >
+              <ListItemIcon>
+                <HubOutlined fontSize="small" />
+              </ListItemIcon>
+              Access tokens
             </MenuItem>
           )}
           {can('order:edit') && can('assistant:use') && (

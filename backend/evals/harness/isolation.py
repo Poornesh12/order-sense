@@ -189,7 +189,8 @@ async def apply_setup(db, actor, steps: list[dict], clock_now: datetime, embedde
     - `product_description: {sku, text}`: overwrite a product's description (re-embedded if possible)
     - `remove_orders: {location, delivery_date?}`: delete orders there (e.g. so a scenario starts empty)
     - `memory: {text, location?}`: a saved preference (location memory when `location` is given)
-    - `delegation: {routes: [R-101], triggers?: [...], lead_hours?}`: Autopilot enabled for the actor"""
+    - `delegation: {routes: [R-101], triggers?: [...], lead_hours?, revoke_route?}`: Autopilot enabled
+      for the actor (`revoke_route: true` then removes the actor's access to those routes)"""
     from sqlalchemy import delete, select
 
     from app.crud.catalog import get_location_by_code
@@ -233,6 +234,14 @@ async def apply_setup(db, actor, steps: list[dict], clock_now: datetime, embedde
                 )
             )
             await db.flush()
+            if spec.get("revoke_route"):  # the user lost the route after delegating it
+                from app.models.auth import user_route_access
+
+                await db.execute(
+                    delete(user_route_access).where(
+                        user_route_access.c.user_id == actor.id, user_route_access.c.route_id.in_(route_ids)
+                    )
+                )
             continue
         if kind == "product_description":
             product = await db.scalar(select(Product).where(Product.sku == spec["sku"]))

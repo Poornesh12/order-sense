@@ -1,4 +1,4 @@
-# Handoff — OrderSense (as of 2026-12-24)
+# Handoff — OrderSense (as of 2026-12-25)
 
 This document lets a new session (Claude or a person) continue without the previous conversation.
 `CLAUDE.md` has the working rules and gotchas; this file has the state, decisions and next steps.
@@ -19,13 +19,14 @@ Remote: https://github.com/Poornesh12/order-sense (push only when the user asks)
 | 01 Foundation & auth | `main` @ `3b99bf7` | ✅ done, pushed |
 | 02 Catalog, ordering & events | `spec-02-catalog-ordering` @ `cd26062` | ✅ done, pushed |
 | 03 Ordering assistant | `spec-03-ordering-assistant` | ✅ done (all 19 evals passed live on prompt 2026-12-24.1 / 2026-12-20.1); several commits not pushed |
-| 04 Agent observability & evals | `spec-04-agent-observability-77cwsw` | ✅ tasks 1–7, 8.1, 9 done (cloud session 2026-12-24); 8.2 (record cassettes) and 10 (live baseline) need a model key |
-| 05 Autonomous & multi-agent | — | not started (spec written) |
+| 04 Agent observability & evals | `spec-04-agent-observability-77cwsw` @ `a05c2c9` | ✅ tasks 1–7, 8.1, 9 done, pushed; 8.2 (record cassettes) and 10 (live baseline) need a model key |
+| 05 Autonomous & multi-agent | `spec-05-autonomous-multi-agent` | ✅ tasks 1–10 done (cloud session 2026-12-25); 11 (replay + live `--trials 5` run) needs a model key. Pushed only if the user asked |
 
 Nothing is merged into `main` beyond spec 01. Merging the stacked branches (PRs 02 → main, then 03) is
 the user's call.
 
-Tests at handoff: backend 232 passed, frontend 26 passed, ruff/eslint/prettier clean.
+Tests at handoff: backend 277 passed, frontend 34 passed, ruff/eslint/prettier/tsc clean. Eval suite: 64
+scenarios (15 for spec 05); dry run works end to end.
 
 ## 3. Immediate next steps
 1. **Spec 04 leftovers (need a model key, run on the Mac):**
@@ -42,7 +43,11 @@ Tests at handoff: backend 232 passed, frontend 26 passed, ruff/eslint/prettier c
      `OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318` in `.env`.
 2. Spec 03/04 branches: push / open PRs when the user asks. The spec 04 branch was committed in a cloud
    session whose GitHub push was refused (app not connected); check the remote branch is up to date.
-3. **Spec 05** (sub-agents / route batch, Autopilot, memory, MCP server) on a new branch stacked on spec 04.
+3. **Spec 05 leftovers (need a model key):** the 15 new scenarios need cassettes too (include them in
+   `make eval-record`); the final checkpoint wants a live `--trials 5` run in the README with orchestrator
+   vs sub-agent token cost (the report prints both). Try the MCP server with Claude Code (README →
+   "Working on its own"). After pulling, rebuild the backend image (new dependency `mcp`) and run
+   migrations (0006).
 4. Optional: a local model through Ollama for unlimited free evals (see section 5).
 
 ## 4. Environment / config

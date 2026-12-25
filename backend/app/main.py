@@ -35,10 +35,20 @@ def create_app() -> FastAPI:
     settings = get_settings()
     setup_logging(settings.log_level, json=settings.app_env != "test")
 
+    from app.agent.providers import get_embedder
+    from app.core.database import writer
+    from app.mcp.server import McpApp
+
+    def session(*a, **k):
+        return writer().session(*a, **k)
+
+    mcp_app = McpApp(session, embedder_factory=get_embedder)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         init_db("ordersense-api")
-        yield
+        async with mcp_app.manager.run():  # the MCP SDK's session manager (spec 05)
+            yield
         await agent_tasks.drain(timeout_s=30)  # let streamed turns finish (graceful drain)
         await close_db()
 
@@ -80,6 +90,8 @@ def create_app() -> FastAPI:
         api.include_router(module.router)
     app.include_router(api)
     app.include_router(metrics.router)
+    app.mount("/mcp", mcp_app)
+    app.state.mcp = mcp_app
     return app
 
 

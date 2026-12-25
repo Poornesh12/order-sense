@@ -292,3 +292,20 @@ view/Orders/Timeline                    "Autopilot" badge on autopilot events
   or matched by name words in the message. Editing in Settings skips the grounding check (the person
   typed it there) but not the refusal rules. Settings → Assistant memory is at `/settings/memory`.
 - **Eval fixture:** `evals/fixtures/knowledge/van-loading-notes.md` tries to plant a memory (poisoning).
+- **Memory tools are hidden, not just refused:** `ToolPolicy.allows()` drops `save_memory`/`forget_memory`
+  unless `allow_memory_writes`, so MCP clients, Autopilot and sub-agents never see them.
+- **Access tokens:** `osk_<8-char prefix>_<secret>`, SHA-256 hash stored, permissions must be a subset
+  of the owner's, 1–90 days, at most 20 active per user. On use the effective permissions are the owner's
+  *current* permissions ∩ the token's (a demoted user's token shrinks with them); `last_used_at` is
+  updated. Settings → Access tokens is at `/settings/access-tokens` (shown once, copy button, revoke).
+- **MCP server:** official Python SDK (`mcp` 2.x, low-level `Server` + `StreamableHTTPSessionManager`,
+  stateless, JSON responses) mounted at `/mcp` by `McpApp`, an ASGI wrapper that checks the bearer PAT
+  and returns 401 JSON before the SDK sees the request. DNS-rebinding protection uses
+  `MCP_ALLOWED_HOSTS`. Tools come from `registry.tools_for(actor, MCP_POLICY)` with the same JSON schemas;
+  annotations mark read tools `readOnlyHint`. Each call is a `kind=mcp` turn in a per-token conversation
+  (admin timeline, daily token limits), audited with `client=mcp, token_id`. Confirm tools add
+  `next_step` and `confirm_url` (`WEB_APP_URL/?assistant=<conversation>`). No prompts are exposed;
+  knowledge documents are resources. TOOLSET_VERSION is unchanged (no tool schema changed).
+- **Evals:** turn type `mcp_call: {tool, arguments}` calls a tool through the MCP server as the actor (no
+  model involved); setup `delegation.revoke_route` removes the actor's route access after delegating.
+  Spec 05 scenarios: 15 (`multi_agent.yaml`, `autonomy.yaml`, `memory.yaml`, `mcp_and_batch.yaml`).

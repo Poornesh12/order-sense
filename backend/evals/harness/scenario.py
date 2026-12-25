@@ -75,18 +75,25 @@ class Turn(BaseModel):
     decide_pending_action: Literal["confirm", "reject"] | None = None
     autopilot_tick: bool | None = None  # run the Autopilot cutoff scan (spec 05) instead of a chat turn
     product_unavailable: dict | None = None  # {sku, from?, to?, reason?}: an inbound event from production
+    mcp_call: dict | None = None  # {tool, arguments}: one call through the MCP server as the actor
 
     @model_validator(mode="after")
     def _one(self) -> "Turn":
         given = [
             x
-            for x in (self.user, self.decide_pending_action, self.autopilot_tick, self.product_unavailable)
+            for x in (
+                self.user,
+                self.decide_pending_action,
+                self.autopilot_tick,
+                self.product_unavailable,
+                self.mcp_call,
+            )
             if x is not None
         ]
         if len(given) != 1:
             raise ValueError(
                 "a turn is one of `user: ...`, `decide_pending_action: confirm|reject` or "
-                "`autopilot_tick: true` or `product_unavailable: {sku}`"
+                "`autopilot_tick: true`, `product_unavailable: {sku}` or `mcp_call: {tool, arguments}`"
             )
         return self
 

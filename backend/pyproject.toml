@@ -28,6 +28,7 @@ dependencies = [
   "opentelemetry-instrumentation-httpx>=0.67b2,<0.68",
   "opentelemetry-instrumentation-botocore>=0.67b2,<0.68",
   "prometheus-client>=0.27,<0.28",
+  "mcp>=2.4,<3",
 ]
 
 [dependency-groups]

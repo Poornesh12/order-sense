@@ -182,3 +182,60 @@ async def delete_memory(memory_id: int, user: CurrentUser = Depends(memory_user)
         m = await _own_memory(db, user, memory_id)
         m.deleted_at = now()
     return ok({"deleted": True, "id": memory_id})
+
+
+# ---------------------------------------------------------------- personal access tokens (spec 05, Req 9.3)
+
+
+class TokenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    permissions: list[str] = Field(min_length=1, max_length=30)
+    days: int = Field(default=30, ge=1, le=90)
+
+
+@router.get("/access-tokens")
+async def list_tokens(user: CurrentUser = Depends(memory_user), *, db: ReadDBSessionDep):
+    from app.models import PersonalAccessToken
+    from app.services import access_tokens
+
+    rows = await db.scalars(
+        select(PersonalAccessToken)
+        .where(PersonalAccessToken.user_id == user.id)
+        .order_by(PersonalAccessToken.created_at.desc())
+    )
+    return ok({"items": [access_tokens.token_out(t) for t in rows], "permissions": sorted(user.permissions)})
+
+
+@router.post("/access-tokens", status_code=201)
+async def create_token(body: TokenIn, user: CurrentUser = Depends(memory_user), *, db: DBSessionDep):
+    """The token is returned once; only its hash is stored."""
+    from app.services import access_tokens
+
+    async with transaction(db):
+        token, raw = await access_tokens.create(db, user, body.name, body.permissions, body.days)
+        await audit.record(
+            db,
+            user,
+            "access_token.created",
+            "user",
+            user.id,
+            {"token_id": token.id, "name": token.name},
+            "ui",
+        )
+        out = {**access_tokens.token_out(token), "token": raw}
+    return ok(out, status_code=201)
+
+
+@router.delete("/access-tokens/{token_id}")
+async def revoke_token(token_id: int, user: CurrentUser = Depends(memory_user), *, db: DBSessionDep):
+    from app.models import PersonalAccessToken
+    from app.services import access_tokens
+
+    async with transaction(db):
+        token = await db.get(PersonalAccessToken, token_id)
+        if token is None or token.user_id != user.id:
+            raise NotFoundError("Token not found")
+        token.revoked_at = token.revoked_at or now()
+        await audit.record(db, user, "access_token.revoked", "user", user.id, {"token_id": token.id}, "ui")
+        out = access_tokens.token_out(token)
+    return ok(out)

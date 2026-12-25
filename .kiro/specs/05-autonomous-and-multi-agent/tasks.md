@@ -79,15 +79,15 @@ Each block below can be shipped on its own: tool policy → sub-agents → route
   - [x] 9.3 Tests + eval scenarios (used later, poisoning via knowledge document, "always place without asking" refused)
     - _Requirements: 10.1, 10.2_
 
-- [ ] 10. MCP server
-  - [ ] 10.1 Personal access tokens (create/list/revoke, hashing, permission subset, expiry) + Settings → Access Tokens
+- [x] 10. MCP server
+  - [x] 10.1 Personal access tokens (create/list/revoke, hashing, permission subset, expiry) + Settings → Access Tokens
     - _Requirements: 9.3_
-  - [ ] 10.2 `/mcp` server: tool listing/calls through the shared registry and executor, audit `client=mcp`, knowledge resources
+  - [x] 10.2 `/mcp` server: tool listing/calls through the shared registry and executor, audit `client=mcp`, knowledge resources
     - _Requirements: 9.1, 9.2, 9.4, 9.5, 9.6_
-  - [ ] 10.3 Tests with the SDK's in-process client; README: MCP Inspector + one agent client
+  - [x] 10.3 Tests with the SDK's in-process client; README: MCP Inspector + one agent client
     - _Requirements: 9.7, 10.1_
 
-- [ ] 11. Final checkpoint
+- [ ] 11. Final checkpoint (README sections done; the replay and live `--trials 5` runs need a model key and cassettes — open)
   - Full eval suite (spec 04) green in replay mode; live run with `--trials 5` recorded in the README, with orchestrator vs sub-agent token cost
   - README: Autopilot safety model (delegation, policies, kill switch), memory controls, MCP setup and the PAT-vs-OAuth trade-off
   - _Requirements: 10.2, 10.3_

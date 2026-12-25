@@ -15,7 +15,7 @@ engineering. **Read `docs/HANDOFF.md` first** for current status, decisions and 
 ## Run / test (everything runs in Docker)
 ```bash
 docker compose up -d                       # postgres, localstack, backend :8080, worker, frontend :8000
-docker compose exec backend pytest -q      # ~232 tests, uses ordersense_test DB, never calls real models
+docker compose exec backend pytest -q      # ~277 tests, uses ordersense_test DB, never calls real models
 docker compose exec backend ruff check . && docker compose exec backend ruff format --check .
 docker compose exec frontend npm test      # Vitest + RTL + MSW
 docker compose exec frontend npm run lint  # eslint + prettier check
@@ -61,7 +61,9 @@ Demo logins: `orderer@` / `manager@` / `admin@ordersense.local`, passwords `orde
 
 ## Map
 - `backend/app`: `routers → services → crud → models`; `agent/` (providers/, search, rag, runner,
-  prompts, tools/). Model providers: `agent/providers/` (types, config presets, gemini, openai_compat,
-  local embeddings, fakes for tests); switch with `LLM_PROVIDER` / `EMBEDDING_PROVIDER`; `events/` (contracts, outbox, publisher, worker); `core/` (config, db, security, time).
+  subagents, reviewer, workflows/, autopilot/, memory, prompts, tools/ incl. policy.py); `mcp/` (MCP
+  server at /mcp, PAT auth). Model providers: `agent/providers/` (types, config presets, gemini,
+  openai_compat, local embeddings, fakes for tests); switch with `LLM_PROVIDER` / `EMBEDDING_PROVIDER`;
+  `events/` (contracts, outbox, publisher, worker, inbound/); `core/` (config, db, security, time).
 - `backend/evals`: live eval harness + `scenarios/*.yaml`. `backend/seed`: demo data and knowledge docs.
 - `frontend/src/view`: screens; `redux/reducer/{auth,assistant}Slice.ts`; `utils/axiosInstance.ts`.
